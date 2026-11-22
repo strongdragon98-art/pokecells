@@ -21,6 +21,10 @@ import { Sprites } from '../systems/SpriteLoader.js';
 import { Save } from '../systems/Save.js';
 import { Sfx } from '../systems/Audio.js';
 import { Settings, keyLabel, keyNameFromEvent } from '../systems/Settings.js';
+import { ESSENCES, ESSENCE_K, ESSENCE_GOLD, ESSENCE_VIOLET, essenceLvName, essenceBadge, essenceLines, essenceNext } from '../data/essence.js';
+import { essenceDiamond, essenceGem, essenceTip, essenceTipLines, moveTypesOf } from '../systems/EssenceUI.js';
+
+const lighten = (c, p) => Phaser.Display.Color.ValueToColor(c).lighten(p).rgba;
 
 const ADD = Phaser.BlendModes.ADD;
 const CYAN = 0x48e5ff, PINK = 0xff6ac0;
@@ -214,13 +218,32 @@ export const GameMenu = {
     accent(g, RX + 14, CY + 160, 200);
     const worn = []; for (const id of Object.keys(m.items)) for (let k = 0; k < m.items[id]; k++) worn.push(id);
     const SY = CY + 188, sockets = [
-      { id: 'g0', x: RX + 40, label: '도구 1', col: HK.ivoryN, item: worn[0] },
-      { id: 'g1', x: RX + 98, label: '도구 2', col: HK.ivoryN, item: worn[1] },
-      { id: 'stone', x: RX + 170, label: '💎 메가스톤', col: PINK, stone: m.gear.stone },
-      { id: 'crystal', x: RX + 236, label: '✨ Z크리스탈', col: 0xffd84a, crystal: m.gear.crystal }];
+      { id: 'g0', x: RX + 32, label: '도구 1', col: HK.ivoryN, item: worn[0] },
+      { id: 'g1', x: RX + 82, label: '도구 2', col: HK.ivoryN, item: worn[1] },
+      { id: 'stone', x: RX + 136, label: '💎 메가스톤', col: PINK, stone: m.gear.stone },
+      { id: 'crystal', x: RX + 192, label: '✨ Z크리스탈', col: 0xffd84a, crystal: m.gear.crystal },
+      { id: 'essence', x: RX + 247, label: '💠 보스 정수', col: ESSENCE_VIOLET, ess: m.essenceSlot }];   // 💠 보스 정수 전용 (마름모 — 일반 칸과 따로)
+    const essWho = { name: p.formName(m), types: p.typesOf(m), moveTypes: moveTypesOf(m.skills), active: this.invMember === p.idx };
     for (const s of sockets) {
       const on = sel.socket === s.id, filled = s.item || s.stone || s.crystal;
       if (on) C.add(this.add.image(s.x, SY, 'glow').setBlendMode(ADD).setTint(s.col).setScale(.9).setAlpha(.45));
+      if (s.id === 'essence') {   // 보랏빛 · 황금빛 마름모 + 정수 문양 · 강화 배지 · 마우스를 올리면 툴팁 (data/essence.js · systems/EssenceUI.js)
+        essenceDiamond(g, s.x, SY, 22, { filled: !!s.ess, on, color: s.ess ? ESSENCES[s.ess.id].color : undefined });
+        if (s.ess) {
+          essenceGem(this, C, s.x, SY, s.ess.id, 14, { pulse: essWho.active, dim: !essWho.active });
+          g.fillStyle(0x1a1030, .95); g.fillRoundedRect(s.x + 6, SY + 9, 24, 10, 4); g.lineStyle(1, ESSENCE_GOLD, .9); g.strokeRoundedRect(s.x + 6, SY + 9, 24, 10, 4);
+          C.add(hkText(this, s.x + 18, SY + 14, essenceBadge(s.ess.lv), 6.5, '#ffd27a', { bold: true, origin: .5 }));
+        }
+        C.add(hkText(this, s.x, SY + 30, s.label, 7.5, on ? HK.gold : '#d8b0ff', { bold: on, origin: .5 }));
+        const z = this.add.zone(s.x, SY, 48, 48).setInteractive({ useHandCursor: true });
+        let tip = null;
+        const show = () => { if (!tip) tip = essenceTip(this, s.x - 60, SY - 26, essenceTipLines(s.ess, s.ess ? essWho : null), { layer: C, w: 272 }); };
+        const hide = () => { if (tip) { tip.destroy(); tip = null; } };
+        z.on('pointerover', show); z.on('pointerout', hide);
+        z.on('pointerdown', () => { hide(); Sfx.play('select'); this.showInv({ socket: s.id }); });
+        C.add(z);
+        continue;
+      }
       hex(g, s.x, SY, 22, filled ? 0x1a1630 : 0x0c0b14, .95, s.col, on ? 1 : filled ? .6 : .28, on ? 2 : 1.2);
       hex(g, s.x, SY, 17, 0x000000, .25, s.col, .15);
       if (s.item) C.add(this.itemImage(s.x, SY, s.item, 26, 1.4));
@@ -240,7 +263,16 @@ export const GameMenu = {
       C.add(hkText(this, DX + 8, CY + 168, body, 7.5, HK.dim, { style: { wordWrap: { width: DW - 16, useAdvancedWrap: true }, lineSpacing: 1, maxLines: 5 } }));
     };
     const btn = (label, fn, ok = true) => glassButton(this, DX + 6, CY + 226, DW - 12, 22, label, fn, { size: 8.5, bold: true, ls: 0, layer: C, primary: ok }).setEnabled(ok);
-    if (!s) info('소켓을 눌러 보세요', '일반 도구 2칸 + 전용 칸 2개.\n메가스톤 칸: 키스톤과 그 계열의 돌이 있어야 메가진화 · R 필살기.\nZ크리스탈 칸: Z링과 첫 속성 크리스탈이 있어야 Z기술.');
+    if (!s) info('소켓을 눌러 보세요', '일반 도구 2칸 + 전용 3칸\n💎 메가스톤 · ✨ Z크리스탈\n💠 보스 정수 (2회차 · 도구 칸과 따로)');
+    else if (s.id === 'essence') {
+      const h = p.essenceHolder(), hi = p.essenceIdx();
+      if (s.ess) {
+        const E = ESSENCES[s.ess.id];
+        info(`${E.icon} ${E.name}`, `${essenceLvName(s.ess.lv)} · 수치 ${Math.round(ESSENCE_K[s.ess.lv] * 100)}%\n${essWho.active ? '출전 중 — 효과 켜짐' : '대기 중 — 출전하면 켜짐'}\n도구 칸 0칸 사용 · 올리면 자세히`, lighten(E.color, 28));
+        btn('🏥 센터에서 옮기기', () => {}, false);
+      } else if (h) info('빈 정수 전용 칸', `정수는 ${hi >= 0 ? `${hi + 1}번 ` : '보관함의 '}${p.formName(h)}에게 — 포켓몬센터 [교체 · 관리]에서 옮긴다`);
+      else info('빈 정수 전용 칸', '2회차에서 고른 보스 정수를 넣는 칸 · 일반 도구 칸과 따로라 칸을 차지하지 않는다');
+    }
     else if (s.item) { info(ITEMS[s.item].name, ITEMS[s.item].desc); btn('🎒 가방에 넣기', () => { if (p.moveItem(s.item, this.invMember, -1)) { Sfx.play('item'); this.showInv({ socket: s.id }); } }); }
     else if (s.id === 'stone') {
       if (s.stone) { info(stoneName(s.stone), `${p.keyStone ? '키스톤과 공명 중' : '키스톤이 없어 잠들어 있다'} · 3단 진화 후 V 로 메가진화 · 메가 중 R 필살기`, '#ff9ad8'); btn('🎒 빼서 가방에', () => { if (p.unequipStone(m)) { Sfx.play('item'); this.showInv({ socket: 'stone' }); } else { Sfx.play('deny'); this.toast('메가진화 중엔 뺄 수 없어요'); } }); }
@@ -469,6 +501,7 @@ export const GameMenu = {
     p.members.forEach((m, i) => { if (m.gear.stone) out.push({ kind: 'stone', cat: 'stone', line: m.gear.stone, from: i }); });
     for (const [type, n] of Object.entries(p.crystals)) out.push({ kind: 'crystal', cat: 'crystal', type, n, from: -1 });
     p.members.forEach((m, i) => { if (m.gear.crystal) out.push({ kind: 'crystal', cat: 'crystal', type: m.gear.crystal, n: 1, from: i }); });
+    { const h = p.essenceHolder(); if (h) out.unshift({ kind: 'essence', cat: 'tool', id: h.essenceSlot.id, n: 1, from: p.essenceIdx() }); }   // 💠 보스 정수 (전용 슬롯 · 맨 앞)
     return out;
   },
   sameEntry(a, b) { return !!a && !!b && a.kind === b.kind && a.id === b.id && a.line === b.line && a.type === b.type && a.from === b.from; },
@@ -485,9 +518,11 @@ export const GameMenu = {
     if (!list.length) C.add(hkText(this, 212, CY + 110, filter === 'gold' ? '금구슬이 없어요\n샛길의 엘리트 · 보스를 쓰러뜨리면 떨어뜨린다 · 포켓샵에서 고가에 판다' : '비어 있어요\n보스·엘리트·상자·포켓샵에서 얻고, 메가스톤·Z크리스탈은 이야기 속에서 받는다', 8.5, HK.faint, { origin: .5, style: { align: 'center', lineSpacing: 4 } }));
     list.slice(0, 36).forEach((e, k) => {
       const x = 44 + (k % 9) * 40, y = CY + 54 + Math.floor(k / 9) * 40, on = this.sameEntry(e, sel), col = e.kind === 'stone' ? PINK : e.kind === 'crystal' || e.kind === 'nugget' ? 0xffd84a : e.kind === 'candy' || e.kind === 'use' ? CYAN : HK.ivoryN;
-      g.fillStyle(on ? 0x2c2650 : 0x12101e, on ? 1 : .92); g.fillRoundedRect(x - 17, y - 17, 34, 34, 6);
-      g.lineStyle(on ? 1.8 : 1, on ? HK.goldN : col, on ? .95 : .35); g.strokeRoundedRect(x - 17, y - 17, 34, 34, 6);
-      if (e.kind === 'candy') C.add(this.itemImage(x, y, 'rare_candy', 26, 1.4));
+      if (e.kind === 'essence') { essenceDiamond(g, x, y, 19, { filled: true, on, color: ESSENCES[e.id].color }); essenceGem(this, C, x, y, e.id, 13); }   // 마름모: 일반 칸과 다른 전용 칸
+      else { g.fillStyle(on ? 0x2c2650 : 0x12101e, on ? 1 : .92); g.fillRoundedRect(x - 17, y - 17, 34, 34, 6);
+      g.lineStyle(on ? 1.8 : 1, on ? HK.goldN : col, on ? .95 : .35); g.strokeRoundedRect(x - 17, y - 17, 34, 34, 6); }
+      if (e.kind === 'essence') { /* 위에서 그렸다 */ }
+      else if (e.kind === 'candy') C.add(this.itemImage(x, y, 'rare_candy', 26, 1.4));
       else if (e.kind === 'tool' || e.kind === 'use') C.add(this.itemImage(x, y, e.id, 26, 1.4));
       else if (e.kind === 'nugget') C.add([this.add.image(x, y, 'glow').setBlendMode(ADD).setTint(NUGGETS[e.id].color).setScale(.45).setAlpha(.45), this.itemImage(x, y, e.id, 26, 1.4)]);
       else if (e.kind === 'stone') C.add(this.add.image(x, y, 'megastone').setScale(1.6).setTint(typeColor(SPECIES[e.line].types[0])));
@@ -533,6 +568,7 @@ export const GameMenu = {
     else if (sel.kind === 'use') { const u = USES[sel.id]; art(this.itemImage(DX + DW / 2, CY + 44, sel.id, 44, 2.6), CYAN); title = `${u.name} ×${sel.n}`; cat = u.cat === 'vit' ? '영양제 · 영구 강화' : u.cat === 'revive' ? '소비 · 쓰러진 포켓몬' : '소비 · 회복약'; desc = `${u.desc} · 게임이 멈춘 가방에서 바로 쓴다`; }
     else if (sel.kind === 'nugget') { const ng = NUGGETS[sel.id]; art(this.itemImage(DX + DW / 2, CY + 44, sel.id, 44, 2.6), 0xffd84a); title = `${ng.name} ×${sel.n}`; cat = `환금 아이템 · 1개 ${won(ng.sell)}`; desc = `${ng.desc} 포켓몬센터 옆 포켓샵의 「금구슬 일괄 판매」로 한 번에 현금화할 수 있다. (지금 다 팔면 ${won(ng.sell * sel.n)})`; col = '#ffe08a'; }
     else if (sel.kind === 'tool') { const it = ITEMS[sel.id]; art(this.itemImage(DX + DW / 2, CY + 44, sel.id, 44, 2.6), it.relic ? 0xb05aff : HK.goldN); title = it.name; cat = it.relic ? '전설 유물 · 장착 도구' : '장착 도구'; desc = it.desc; col = it.relic ? '#e8b0ff' : HK.ivory; }
+    else if (sel.kind === 'essence') { const E = ESSENCES[sel.id], es = p.essence || { lv: 0 }; C.add(this.add.image(DX + DW / 2, CY + 44, 'glow').setBlendMode(ADD).setTint(E.color).setScale(1.3).setAlpha(.4)); const eg = this.add.graphics(); C.add(eg); essenceDiamond(eg, DX + DW / 2, CY + 44, 26, { filled: true, on: true, color: E.color }); essenceGem(this, C, DX + DW / 2, CY + 44, sel.id, 20, { pulse: true }); title = `${E.name} ${essenceLvName(es.lv)}`; cat = '💠 보스 정수 · 전용 슬롯 (도구 칸 0칸)'; desc = `${essenceLines(sel.id, es.lv).map(([t]) => t).join(' · ')} — 장착한 포켓몬이 출전했을 때만 켜진다. ${essenceNext(sel.id, es.lv) ? `다음 ${essenceNext(sel.id, es.lv)}` : '★ 최대 강화'}`; col = lighten(E.color, 28); }
     else if (sel.kind === 'stone') { art(this.add.image(DX + DW / 2, CY + 44, 'megastone').setScale(3).setTint(typeColor(SPECIES[sel.line].types[0])), PINK); title = stoneName(sel.line); cat = '메가스톤 · 전용 칸'; desc = `${SPECIES[sel.line].name} 계열 전용. 키스톤과 함께 3단 진화 뒤 V 로 메가진화하고, 메가 중엔 R 필살기를 쓴다.`; col = '#ff9ad8'; }
     else { art(this.add.image(DX + DW / 2, CY + 44, 'zcrystal').setScale(3).setTint(typeColor(sel.type)), 0xffd84a); title = crystalName(sel.type); cat = 'Z크리스탈 · 전용 칸'; desc = `${typeName(sel.type)} 속성 포켓몬(첫 속성)의 Z크리스탈 칸에 끼우면, Z링과 함께 Q 로 일격필살 Z기술.`; col = '#ffe68a'; }
     C.add(fitText(hkText(this, DX + DW / 2, CY + 80, title, 11, col, { bold: true, origin: .5 }), DW - 16));
@@ -550,6 +586,7 @@ export const GameMenu = {
       memberBtns(pm => u.cat === 'vit' ? `${p.formName(pm)} ${(pm.vit || {})[u.vit] || 0}/${VIT_MAX}` : `${p.formName(pm)} ${pm.alive ? Math.round(pm.hp / pm.maxhp * 100) + '%' : '기절'}`, ok, i => this.menuUse(sel, i));
     }
     else if (sel.kind === 'nugget') single('💰 포켓샵(포켓몬센터 옆)에서 판매', () => {}, false);
+    else if (sel.kind === 'essence') single('🏥 포켓몬센터 [교체 · 관리]에서 옮기기', () => {}, false);   // 💠 정수는 가방에 넣지 않는다 — 센터에서 다른 포켓몬 슬롯으로
     else if (sel.from >= 0) single('🎒 빼서 가방에', () => this.menuUnequip(sel));
     else if (sel.kind === 'tool') { C.add(hkText(this, DX + DW / 2, BY - 10, '누구에게 장착할까?', 8, HK.gold, { bold: true, origin: .5 })); memberBtns(pm => `${p.formName(pm)} ${p.equipCount(pm)}/${MAX_EQUIP}`, pm => p.equipCount(pm) < MAX_EQUIP, i => this.menuEquip(sel, i)); }
     else if (sel.kind === 'stone') { const i = p.members.findIndex(pm => pm.key === sel.line); single(i >= 0 ? `💎 ${p.formName(p.members[i])}에게 끼우기` : `${SPECIES[sel.line].name} 계열이 파티에 없다`, () => this.menuEquip(sel, i), i >= 0 && !p.members[i].gear.stone); }

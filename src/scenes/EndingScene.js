@@ -14,7 +14,7 @@ import { ITEMS } from '../data/items.js';
 import { STAGES } from '../data/stages.js';
 import { UPGRADES } from '../data/tm.js';
 import { PERKS } from '../game/Perks.js';
-import { ESSENCES } from '../data/essence.js';
+import { ESSENCES, essenceLvName } from '../data/essence.js';
 import { typeColor } from '../data/types.js';
 import { HK, hkText, glassPanel } from '../systems/ui.js';
 import { skillIcon, itemArt } from '../systems/Textures.js';
@@ -187,7 +187,10 @@ export default class EndingScene extends Phaser.Scene {
       const im = icon ? this.add.image(x, iy + 2, icon).setDisplaySize(16, 16) : hkText(this, x, iy + 2, '◆', 10, '#ffd25a', { origin: .5 });
       im.setAlpha(0); L.add(im); this.tweens.add({ targets: im, alpha: 1, y: iy, duration: 300, delay: 600 + i * 60 });
     });
-    if (this.d.essence && ESSENCES[this.d.essence.id]) { const E = ESSENCES[this.d.essence.id]; L.add(hkText(this, 620, iy, `${E.icon} ${E.name} +${this.d.essence.lv}`, 7, '#d8b0ff', { origin: [1, .5], bold: true })); }
+    if (this.d.essence && ESSENCES[this.d.essence.id]) {   // 💠 정수 전용 슬롯: 장착한 포켓몬과 강화 단계
+      const E = ESSENCES[this.d.essence.id], who = (this.d.members.find(m => m.key === this.d.essence.holder) || {}).name;
+      L.add(hkText(this, 620, iy, `💠 ${E.name} ${essenceLvName(this.d.essence.lv)}${who ? ` · ${who}` : ''}`, 7, '#d8b0ff', { origin: [1, .5], bold: true }));
+    }
     this.time.delayedCall(1500, () => this.showStats());
   }
   showStats() {

@@ -188,8 +188,9 @@ export default class LobbyScene extends Phaser.Scene {
     const ng = this.party.some(k => Save.hofOf(k));
     this.registry.set('ngStart', null);
     if (!ng) { this.startNew(); return; }
-    const ep = new EssencePicker(this, {
-      onPick: id => { this.essPicker = null; this.registry.set('ngStart', { essence: id }); this.startNew(); },
+    const ep = new EssencePicker(this, {   // ① 정수 선택 → ② 장착할 포켓몬 선택 (정수 전용 슬롯)
+      party: [...this.party],
+      onPick: (id, holder) => { this.essPicker = null; this.registry.set('ngStart', { essence: id, holder: holder || this.party[0] }); this.startNew(); },
       onCancel: () => { this.essPicker = null; this.enter(); }   // 뒤로 → 난이도 선택
     });
     if (!ep.any) { ep.destroy(); this.startNew(); return; }   // 정화한 지방 최종 보스가 아직 없다

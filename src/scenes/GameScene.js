@@ -71,7 +71,7 @@ import { Perf } from '../systems/Perf.js';
 import { Sfx } from '../systems/Audio.js';
 import { megaForm } from '../data/megaForms.js';
 import { Music } from '../systems/Music.js';
-import { ESSENCES, ESSENCE_OF_BOSS, ESSENCE_MAX, essenceNext } from '../data/essence.js';
+import { ESSENCES, ESSENCE_OF_BOSS, ESSENCE_MAX, essenceLvName } from '../data/essence.js';
 import { Settings, keyLabel } from '../systems/Settings.js';
 import { Save } from '../systems/Save.js';
 import { RunSave, seeded, newSeed, snapshotWorld, applyWorld, snapshotPlayer, restorePlayer } from '../systems/RunSave.js';
@@ -322,10 +322,11 @@ export default class GameScene extends Phaser.Scene {
     if (!rs && !this.test) {   // 💠 2회차(New Game+): 로비에서 고른 보스 정수 (systems/EssencePicker.js → registry 'ngStart')
       const ng = this.registry.get('ngStart');
       this.registry.set('ngStart', null);
-      if (ng && ESSENCES[ng.essence]) {
-        this.player.setEssence({ id: ng.essence, lv: Save.essenceLv(ng.essence) });
-        const E = ESSENCES[ng.essence], lv = this.player.essence.lv;
-        this.time.delayedCall(2200, () => { if (this.player && !this.over) this.events.emit('banner', `💠 2회차 — ${E.name} +${lv}`, lv ? `강화 ${lv}단계 · 보스를 정화할 때마다 혼을 흡수해 강해진다` : '미완성 파편 (수치 30%) · 지방 최종 보스를 정화할 때마다 +1 (최대 +3)'); });
+      if (ng && ESSENCES[ng.essence]) {   // ② 장착할 포켓몬 (ng.holder) 의 💠 정수 전용 슬롯에 — 일반 도구 칸은 그대로
+        const p = this.player, at = Math.max(0, p.members.findIndex(m => m.key === ng.holder));
+        const h = p.setEssence({ id: ng.essence, lv: Save.essenceLv(ng.essence) }, at);
+        const E = ESSENCES[ng.essence], lv = h.essenceSlot.lv;
+        this.time.delayedCall(2200, () => { if (this.player && !this.over) this.events.emit('banner', `💠 2회차 — ${E.name} ${essenceLvName(lv)}`, `${p.formName(h)}의 정수 전용 슬롯 · 출전했을 때만 켜진다 · ${lv ? '지방 최종 보스를 정화할 때마다 더 강해진다' : '노강화 파편 (수치 30%) · 지방 최종 보스를 정화할 때마다 +1강'}`); });
       }
     }
     if (rs) { /* 이어하기: 정수는 restorePlayer 가 */ }
@@ -3626,21 +3627,23 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  // 💠 2회차 보스 정수 강화: 지방 최종 보스(또는 정수의 주인 보스)를 정화하면 보스의 혼을 흡수해 +1 (최대 +3 · 영구 — Save.essence)
+  // 💠 2회차 보스 정수 영구 강화: 지방 최종 보스(= 정수의 원래 보스 포함)를 정화하면 보스의 혼을 흡수해 +1강 (최대 +3강 ★각성 · 영구 — Save.essence)
+  //  같은 정수를 새로 떨어뜨리지 않는다 — 장착한 포켓몬의 전용 슬롯에 든 정수가 그 자리에서 빛나며 강해지고, 보정값을 바로 다시 계산한다 (Player.upgradeEssence)
   absorbEssence(boss) {
     const p = this.player, ess = p && p.essence;
     if (!ess || this.test || this.over || ess.lv >= ESSENCE_MAX) return;
     if (this.essenceAt === boss) return;
     this.essenceAt = boss;
-    const E = ESSENCES[ess.id], lv = ess.lv + 1, next = essenceNext(ess.id, ess.lv);
+    const E = ESSENCES[ess.id], lv = ess.lv + 1, own = E.boss === boss.bossKey;
     Save.setEssenceLv(ess.id, lv);
-    p.setEssence({ id: ess.id, lv });
+    const h = p.upgradeEssence(lv), on = h === p.m;
     const col = E.color;
     for (let k = 0; k < 4; k++) this.time.delayedCall(k * 140, () => { if (this.player) this.fx.ring(p.x, p.y, 24 + k * 16, k % 2 ? 0xffffff : col, 420); });
     this.fx.burst(p.x, p.y, [col, 0xffffff, 0xffe8a0], 30, 200, { glow: true, up: 90, life: .8 });
     this.cameras.main.flash(220, 255, 240, 220, true); Sfx.play('mega');
-    void next;
-    this.events.emit('banner', `💠 ${E.name} +${lv}강!`, `${boss.name}의 혼을 흡수했다 · ${['', '수치 100% 복구', '초월 Ⅰ 보스 코어 효과', '초월 Ⅱ 한계 돌파 (MAX)'][lv]}`);
+    this.events.emit('essenceUp', { holder: h, lv });   // UIScene: HUD 정수 배지가 빛난다
+    this.events.emit('banner', `✨ ${E.name} ${essenceLvName(lv)}!`, `${own ? '원래 주인 ' : ''}${boss.name}의 혼을 흡수했다 · ${['', '수치 100% 복구', '초월 Ⅰ 보스 코어 효과 해금', '초월 Ⅱ 한계 돌파 — 각성 (MAX)'][lv]} · ${p.formName(h)}${on ? ' (출전 중 · 바로 적용)' : ' (출전하면 적용)'}`);
+    this.time.delayedCall(1600, () => { if (this.player && !this.over) this.events.emit('toast', `✨ [${E.name}]가 보스의 힘을 흡수해 ${essenceLvName(lv).replace(' ★각성', '')}으로 영구 진화했습니다!`); });
   }
 
   // 🏆 진 엔딩 컷신 (isEndingActive): 레드의 마지막 대화가 닫히면 — 마지막 쪽 · Esc · 연타 · 창 전환 무엇이든 (onEnd · DialogWatchdog · endingGuard) — 반드시 여기로
@@ -3680,7 +3683,7 @@ export default class GameScene extends Phaser.Scene {
     let side = 0, sideAll = 0;
     for (const W of this.worlds) if (W && W.level && !W.level.test) { const list = this.sideRoomsOf(W.level); sideAll += list.length; side += list.filter(r => r.isPurified).length; }
     return {
-      why, members, bond: this.bondStage, essence: p.essence ? { ...p.essence } : null,
+      why, members, bond: this.bondStage, essence: p.essence ? { ...p.essence, holder: p.essenceHolder().key } : null,
       time: Math.max(0, (this.time.now - this.runStats.start) / 1000), kills: this.runStats.kills,
       joined: (Save.data.joined || []).length, sideRate: sideAll ? side / sideAll : 0, sideN: side, sideAll,
       bosses: Object.keys(Save.data.beaten || {}), party: p.members.map(m => m.key)

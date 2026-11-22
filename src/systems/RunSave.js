@@ -98,8 +98,7 @@ export function snapshotPlayer(p) {
     money: p.money, orbs: { ...(p.orbs || {}) }, nuggets: { ...p.nuggets }, uses: { ...p.uses }, shopLog: JSON.parse(JSON.stringify(p.shopLog || {})), shopStats: { ...p.shopStats },   // 포켓샵 경제 (data/shop.js)
     keyStone: !!p.keyStone, zRing: !!p.zRing, megaStones: [...p.stones], crystals: { ...p.crystals }, quests: { ...(p.quests || {}) },   // 메가스톤 · Z크리스탈 (data/gear.js) · 이야기 진행
     members: p.members.map(memberSnap),
-    stored: Object.values(p.stored || {}).map(memberSnap),   // 포켓몬센터 보관함에 맡긴 포켓몬 (진화 · 아이템 · 기술 그대로)
-    essence: p.essence ? { id: p.essence.id, lv: p.essence.lv } : null   // 💠 2회차 보스 정수 (data/essence.js)
+    stored: Object.values(p.stored || {}).map(memberSnap)   // 포켓몬센터 보관함에 맡긴 포켓몬 (진화 · 아이템 · 기술 그대로) — 💠 보스 정수는 포켓몬마다의 전용 슬롯(essenceSlot)에
   };
 }
 // 포켓몬 한 마리의 진행 (진화 단계 · 최고 단계 · 경험치 · 장착 아이템 · 기술머신 특성 · 기술 · 카드 등급)
@@ -107,7 +106,7 @@ function memberSnap(m) {
   return {
     key: m.key, hp: Math.round(m.hp), alive: m.alive, tier: m.tier, peakTier: Math.max(m.peakTier || 0, m.tier), exp: Math.round(m.exp * 100) / 100, xpv: 2, evoCi: m.evoCi ?? null, mega: m.mega, megaPick: m.megaPick || 0,
     items: { ...m.items }, perks: { ...(m.perks || {}) }, skills: { ...m.skills }, ups: [...m.ups], atkBonus: m.atkBonus, cdBonus: m.cdBonus, learned: [...m.learned], chargeType: m.chargeType || null, cardGrade: { ...(m.cardGrade || {}) }, cardLv: { ...(m.cardLv || {}) },
-    gear: { ...(m.gear || {}) }, boostCards: (m.boostCards || []).map(e => ({ ...e })), vit: { ...(m.vit || {}) }, mastery: m.mastery || 0,   // mastery: 숙련 카드 수 (카드 점수)
+    gear: { ...(m.gear || {}) }, essenceSlot: m.essenceSlot ? { id: m.essenceSlot.id, lv: m.essenceSlot.lv } : null, boostCards: (m.boostCards || []).map(e => ({ ...e })), vit: { ...(m.vit || {}) }, mastery: m.mastery || 0,   // mastery: 숙련 카드 수 (카드 점수)
     megaBack: m.megaBack ? JSON.parse(JSON.stringify(m.megaBack)) : null   // 🧬 다중 메가 폼이 바꿔 단 기본 기술 (풀릴 때 되돌릴 원래 기술 · data/megaForms.js)
   };
 }
@@ -117,6 +116,8 @@ export function oldExp(tier, e) {
   if (tier === 1) return 100 + Math.max(0, Math.min(.99, (e - 30) / 120)) * 650;
   return Math.max(0, Math.min(.99, e / 30)) * 100;
 }
+// 💠 저장된 정수 { id, lv } → 지금 영구 강화 단계까지 (Save.data.essence)
+const essSlot = e => (e && e.id ? { id: e.id, lv: Math.max(e.lv || 0, Save.essenceLv(e.id)) } : null);
 // 저장해 둔 진행을 포켓몬 m 에 덮어쓴다
 function applyMember(m, d) {
   const tier = Math.max(0, Math.min(2, Math.max(d.tier || 0, d.peakTier || 0)));   // 저장된 최고 단계보다 낮게 복원하지 않는다
@@ -125,6 +126,7 @@ function applyMember(m, d) {
     items: { ...d.items }, perks: { ...(d.perks || {}) }, vit: { ...(d.vit || {}) }, mods: computeMods(d.items || {}, d.perks || {}, d.vit || {}), skills: { ...m.skills, ...d.skills }, ups: new Set(d.ups || []), cardGrade: { ...(d.cardGrade || {}) },
     atkBonus: d.atkBonus || 1, cdBonus: d.cdBonus || 1, learned: d.learned && d.learned.length ? [...d.learned] : m.learned, chargeType: d.chargeType || null,
     gear: { stone: (d.gear && d.gear.stone) || null, crystal: (d.gear && d.gear.crystal) || null },
+    essenceSlot: essSlot(d.essenceSlot),   // 💠 보스 정수 전용 슬롯 (강화는 영구 — 저장 뒤에 강화됐으면 그 단계로)
     boostCards: (d.boostCards || []).map(e => ({ ...e })), cardLv: { ...(d.cardLv || {}) }, boost: boostTotals(d.boostCards, d.cardLv),   // 스킬 강화 카드
     mastery: d.mastery || 0,
     megaBack: d.megaBack ? JSON.parse(JSON.stringify(d.megaBack)) : null
@@ -133,7 +135,6 @@ function applyMember(m, d) {
 
 // 새로 만든 Player(저장된 파티 키로 만든 것)에 저장해 둔 진행을 덮어쓴다
 export function restorePlayer(p, s) {
-  p.essence = s.essence ? { id: s.essence.id, lv: Math.max(s.essence.lv || 0, Save.essenceLv(s.essence.id)) } : null;   // 💠 정수 강화는 영구 — 저장 뒤에 강화됐으면 그 단계로
   s.members.forEach((d, i) => {
     const m = p.members[i];
     if (!m || m.key !== d.key) return;
@@ -163,6 +164,10 @@ export function restorePlayer(p, s) {
     while (p.equipCount(m) > MAX_EQUIP) { const id = Object.keys(m.items).pop(); if (--m.items[id] <= 0) delete m.items[id]; p.bag[id] = (p.bag[id] || 0) + 1; }
     p.refreshMods(m);
   }
+  // 💠 예전 저장(정수가 파티 공용이던 때 · s.essence): 저장할 때 출전 중이던 포켓몬의 전용 슬롯에
+  if (s.essence && s.essence.id && !p.essenceHolder()) p.setEssence(essSlot(s.essence), Math.min(s.idx || 0, p.members.length - 1));
+  // 정수는 하나뿐: 혹시 둘 이상 들어 있으면 처음 것만
+  { let seen = false; for (const m of [...p.members, ...Object.values(p.stored)]) if (m.essenceSlot) { if (seen) { m.essenceSlot = null; p.refreshMods(m); } seen = true; } }
   p.formItems = new Set(s.formItems || []);
   p.idx = Math.min(s.idx || 0, p.members.length - 1);
   if (!p.m.alive) { const j = p.members.findIndex(m => m.alive); if (j >= 0) p.idx = j; }

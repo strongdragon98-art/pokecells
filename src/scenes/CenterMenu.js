@@ -19,6 +19,8 @@ import { Save } from '../systems/Save.js';
 import { Sfx } from '../systems/Audio.js';
 import { inheritGain } from '../game/Player.js';
 import { multiMega } from '../data/megaForms.js';
+import { ESSENCES, ESSENCE_GOLD, ESSENCE_VIOLET, essenceLvName } from '../data/essence.js';
+import { essenceDiamond, essenceGem, essenceTip, essenceTipLines, moveTypesOf } from '../systems/EssenceUI.js';
 
 const ADD = Phaser.BlendModes.ADD;
 const SLOT_X = i => 92 + i * 56, SLOT_Y = 322;
@@ -40,7 +42,7 @@ export const CenterMenu = {
     if (city) L.add(hkText(this, X + W - 10, Y + 11, city, 7.5, HK.dim, { origin: [1, 0] }));
     const opts = [
       ['[ 💚 포켓몬 회복 (Heal Party) ]', '출전 포켓몬 체력 100% · 상처약 소지 한도까지 충전'],
-      ['[ 🔄 포켓몬 교체 (Switch Party) ]', '보관함 포켓몬과 맞바꾸기 · 경험치 70% 전수 가능'],
+      ['[ 🔄 포켓몬 교체 · 관리 (Party) ]', `보관함 포켓몬과 맞바꾸기 · 경험치 70% 전수${this.gs.player.essence ? ' · 💠 정수 옮기기' : ''}`],
       ['[ 🧬 메가 폼 변경 (Mega Form) ]', this.centerMegaNote()]
     ];
     opts.forEach(([label, desc], i) => {
@@ -68,7 +70,7 @@ export const CenterMenu = {
       gs.openMegaPick({ key: m.key, sel: m.megaPick || 0, mode: 'center' });
       return;
     }
-    this.boxPick = null; this.boxModal = null;
+    this.boxPick = null; this.boxModal = null; this.essMove = false;
     gs.overlay = 'box'; this.showBox();
   },
   centerKey(e) {
@@ -85,7 +87,7 @@ export const CenterMenu = {
     this.clearOverlay();
     const gs = this.gs, p = gs.player, g = this.gOver, L = this.overlay.setVisible(true);
     g.fillStyle(0x05040a, .95); g.fillRect(0, 0, GAME_W, GAME_H);
-    L.add(hkText(this, 320, 10, '🔄 포켓몬 교체', 14, HK.ivory, { bold: true, origin: [.5, 0], glow: true }));
+    L.add(hkText(this, 320, 10, '🔄 포켓몬 교체 · 관리', 14, HK.ivory, { bold: true, origin: [.5, 0], glow: true }));
     L.add(hkText(this, 320, 31, '① 위 목록에서 데려갈 포켓몬을 눌러 ✔ 체크  →  ② 아래 출전 칸(1 ~ 3번)의 🔄 를 눌러 맞바꿀 자리를 고르세요', 8.5, HK.dim, { origin: [.5, 0] }));
     const pick = this.boxPick && Save.isUnlocked(this.boxPick) && !p.members.some(m => m.key === this.boxPick) ? this.boxPick : null;
     this.boxPick = pick;
@@ -140,16 +142,25 @@ export const CenterMenu = {
       const z = this.add.zone(sx, sy, 40, 40).setInteractive({ useHandCursor: true });
       z.on('pointerdown', () => {
         if (this.boxModal) return;
+        if (this.essMove) { this.essSlotTap(i); return; }
         if (this.boxPick) this.boxSlotTap(i);
         else if (m) { this.boxFocus = m.key; this.boxPanel.focus = m.key; this.boxPanel.build(); Sfx.play('select'); }
       });
       bar.add(z);
+      if (m && p.essence) this.essSlot(bar, p, m, i, sx + 18, sy - 13);   // 💠 정수 전용 슬롯 (오른쪽 위 모서리 · 마름모)
     });
+    if (this.essMove) {   // 💠 정수 옮기기: 안내 글만 바꾼다
+      const h = p.essenceHolder(), E = ESSENCES[h.essenceSlot.id];
+      bar.add(hkText(this, 268, SLOT_Y - 12, `💠 ${E.name} ${essenceLvName(h.essenceSlot.lv)} — 옮길 포켓몬의 💠 칸(또는 초상화)을 누르세요
+지금 ${p.formName(h)} · 출전했을 때만 켜진다 · 일반 도구 칸은 그대로`, 8, '#e8c8ff', { style: { lineSpacing: 3 } }));
+      bar.add(hkText(this, 268, SLOT_Y + 14, '1 ~ 3 옮길 자리 · Esc 취소', 7, HK.faint));
+      return;
+    }
     const pk = pick ? SPECIES[pick] : null, stored = pick ? p.stored[pick] : null;
     const pickName = pick ? (stored ? p.formName(stored) : stageName(pick, 0)) : '';
     bar.add(hkText(this, 268, SLOT_Y - 12, pick
       ? `✔ ${pickName} 선택됨${stored ? ` (${xpOf(stored)} XP)` : ' (처음 합류 · 1단)'}\n하단의 출전 포켓몬(1~3번) 중 누구와 맞바꿀지 [🔄] 버튼을 눌러 선택하세요.`
-      : '위 목록에서 새로 데려갈 포켓몬 카드를 눌러 ✔ 체크하세요 (같은 카드를 다시 누르면 취소)\n떠나는 포켓몬은 보관함에서 쉰다 — 진화 · 아이템 · 기술 그대로, 다시 데려오면 이어서', 8, pick ? '#9affb8' : HK.dim, { style: { lineSpacing: 3 } }));
+      : `위 목록에서 새로 데려갈 포켓몬 카드를 눌러 ✔ 체크하세요 (같은 카드를 다시 누르면 취소)\n떠나는 포켓몬은 보관함에서 쉰다 — 진화 · 아이템 · 기술 그대로${p.essence ? ' · 💠 칸을 누르면 정수 옮기기' : ', 다시 데려오면 이어서'}`, 8, pick ? '#9affb8' : HK.dim, { style: { lineSpacing: 3 } }));
     bar.add(hkText(this, 268, SLOT_Y + 14, pick ? '1 ~ 3 자리 고르기 · Esc 체크 풀기' : '←→↑↓ 고르기 · Enter 체크 · Q/E 탭 · Esc 닫기', 7, HK.faint));
     if (pk && pick) {   // 체크한 포켓몬 작은 초상화 (안내 글 왼쪽)
       bar.add(this.add.image(250, SLOT_Y - 1, roundPortrait(this, stored ? p.portraitKey(stored) : SPECIES[pick].evo[0].key)).setScale(.45));
@@ -171,7 +182,8 @@ export const CenterMenu = {
     if (!res) { Sfx.play('deny'); return; }
     Save.setParty(p.members.map(m => m.key));
     this.boxPick = null; this.boxModal = null; this.boxFocus = k;
-    const nm = p.formName(res.m);
+    const nm = p.formName(res.m), moved = p.essMoved;
+    if (moved) this.time.delayedCall(1400, () => this.toast(`💠 ${ESSENCES[moved.to.essenceSlot.id].name}은(는) 파티를 떠나지 않는다 — ${p.formName(moved.from)}에게서 ${nm}의 전용 슬롯으로 옮겨졌다`));
     if (inherit && old) {
       Sfx.play('evolve');
       this.toast(`⚡ 경험치 전수 — ${oldName}의 ${res.total} XP 중 ${res.gain} XP(70%)를 ${nm}에게! ${oldName}은(는) 1단 · 0 XP 로 보관함에서 쉰다${res.evolve ? '  ·  진화한다!' : ''}`);
@@ -181,6 +193,44 @@ export const CenterMenu = {
     }
     if (res.evolve > 0) { gs.toggleOverlay('box'); gs.inheritEvolve(res.m, res.evolve); return; }   // 진화 기준을 넘었다: 창을 닫고 그 자리에서 진화 연출
     this.showBox();
+  },
+
+  // ---------------- 💠 보스 정수 전용 슬롯: 파티 안에서 옮기기 ----------------
+  //  출전 칸마다 오른쪽 위에 마름모 칸 — 정수가 든 칸을 누르면 옮기기 모드(다른 칸들이 반짝) → 옮길 포켓몬 칸을 누르면 각인
+  essSlot(bar, p, m, i, x, y) {
+    const has = !!m.essenceSlot, mv = this.essMove, E = has ? ESSENCES[m.essenceSlot.id] : null, g = this.add.graphics(); bar.add(g);
+    if (mv && !has) { const gl = this.add.image(x, y, 'glow').setBlendMode(ADD).setTint(ESSENCE_VIOLET).setScale(.5).setAlpha(.6); bar.add(gl); this.tweens.add({ targets: gl, alpha: .15, scale: .7, duration: 520, yoyo: true, repeat: -1, delay: i * 90 }); }
+    essenceDiamond(g, x, y, 8, { filled: has, on: mv && has || mv, color: E ? E.color : undefined });
+    if (has) essenceGem(this, bar, x, y, m.essenceSlot.id, 7.5, { pulse: mv });
+    else if (mv) bar.add(hkText(this, x, y, '➜', 7, '#e8c8ff', { bold: true, origin: .5 }));
+    const z = this.add.zone(x, y, 18, 18).setInteractive({ useHandCursor: true }); bar.add(z);
+    let tip = null;
+    z.on('pointerover', () => { if (!tip && bar.scene) tip = essenceTip(this, x, y - 10, has ? essenceTipLines(m.essenceSlot, { name: p.formName(m), types: p.typesOf(m), moveTypes: moveTypesOf(m.skills), active: p.m === m }) : [[`💠 ${p.formName(m)}의 정수 전용 슬롯 — 비어 있음`, '#d8b0ff', true], [mv ? '누르면 정수를 여기로 옮긴다' : '정수가 든 칸을 먼저 누르면 여기로 옮길 수 있다', HK.dim]], { layer: bar, w: 260 }); });
+    z.on('pointerout', () => { if (tip) { tip.destroy(); tip = null; } });
+    z.on('pointerdown', () => {
+      if (this.boxModal) return;
+      if (tip) { tip.destroy(); tip = null; }
+      if (this.essMove) { this.essSlotTap(i); return; }
+      if (!has) { Sfx.play('deny'); this.toast('정수가 든 💠 칸을 먼저 눌러 옮기기를 시작하세요'); return; }
+      this.essMove = true; this.boxPick = null; Sfx.play('unlock');
+      this.drawBoxBar(); this.boxPanel.build();
+    });
+  },
+  essSlotTap(i) {
+    const p = this.gs.player, m = p.members[i], h = p.essenceHolder();
+    if (!m || !h) { Sfx.play('deny'); return; }
+    if (m === h) { this.essMove = false; Sfx.play('select'); this.drawBoxBar(); return; }   // 같은 칸: 취소
+    const from = p.formName(h);
+    if (!p.moveEssence(i)) { Sfx.play('deny'); return; }
+    this.essMove = false;
+    const E = ESSENCES[m.essenceSlot.id], x = SLOT_X(i) + 18, y = SLOT_Y - 13;
+    Sfx.play('mega');
+    this.drawBoxBar();
+    for (let k = 0; k < 3; k++) {   // 각인 고리
+      const r = this.add.circle(x, y, 6, 0, 0).setStrokeStyle(2, k === 1 ? ESSENCE_GOLD : E.color, 1); this.boxBar.add(r);
+      this.tweens.add({ targets: r, scale: 4 + k * 1.6, alpha: 0, duration: 480 + k * 140, delay: k * 90, ease: 'Cubic.easeOut' });
+    }
+    this.toast(`💠 ${E.name} ${essenceLvName(m.essenceSlot.lv)} — ${from} ➜ ${p.formName(m)}의 전용 슬롯에 각인했다${p.m === m ? ' (출전 중 · 바로 적용)' : ' (출전하면 켜진다)'}`);
   },
 
   // ---------------- ③ ⚡ 경험치 전수 확인 창 ----------------
@@ -238,6 +288,7 @@ export const CenterMenu = {
       return;
     }
     const d = /^(Digit|Numpad)[1-3]$/.test(c) ? +c.slice(-1) - 1 : -1;
+    if (this.essMove) { if (d >= 0) this.essSlotTap(d); return; }
     if (this.boxPick && d >= 0) { this.boxSlotTap(d); return; }
     if (this.boxPanel) this.boxPanel.key(e);
   },
@@ -252,6 +303,7 @@ export const CenterMenu = {
     if (this.overlayMode === 'mega') return this.megaBack();   // 🧬 메가 폼 선택: 설명 창 → 취소
     if (this.overlayMode !== 'box') return false;
     if (this.boxModal) { this.boxModal = null; if (this.inheritL) { this.inheritL.destroy(); this.inheritL = null; } Sfx.play('select'); return true; }
+    if (this.essMove) { this.essMove = false; Sfx.play('select'); this.drawBoxBar(); return true; }
     if (this.boxPick) { this.boxPick = null; Sfx.play('select'); this.drawBoxBar(); this.boxPanel.build(); return true; }
     return false;
   }

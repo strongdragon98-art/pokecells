@@ -167,6 +167,7 @@ export class Player extends Actor {
       learned: Object.values(sp.evo[0].skills || sp.skills),   // 배운 기술 전부 (가방 → 기술에서 Z·X·C 자리에 골라 넣는다)
       chargeType: null,   // 차징 샷·내려찍기 속성 (듀얼 타입은 가방에서 두 속성 중 고른다 · null 이면 첫 속성)
       gear: { stone: null, crystal: null },   // 전용 칸: 메가스톤(계열 id) · Z크리스탈(속성)
+      essenceSlot: null,   // 💠 보스 정수 전용 슬롯 { id, lv } — 일반 도구 칸과 따로 (data/essence.js · 출전했을 때만 켜진다)
       vit: {}   // 영양제를 먹은 횟수 { hp · atk · def · cd · spd } (data/shop.js · 영구)
     };
   }
@@ -511,11 +512,38 @@ export class Player extends Actor {
   }
 
   // 장착 아이템 + 특성 카드가 바뀌면 보정치를 다시 계산 (최대 체력 배율도 바로 반영)
-  refreshMods(m) { m.mods = essenceMods(computeMods(m.items, m.perks, m.vit), this.essence); this.recalcHp(0, m); }   // 💠 2회차 보스 정수 (data/essence.js — 파티 공용)
-  // 💠 2회차 보스 정수를 쥐었다 · 강화됐다: 파티 · 보관함 모두 다시 계산
-  setEssence(ess) {
-    this.essence = ess ? { id: ess.id, lv: ess.lv || 0 } : null;
-    for (const m of [...this.members, ...Object.values(this.stored || {})]) this.refreshMods(m);
+  refreshMods(m) { m.mods = essenceMods(computeMods(m.items, m.perks, m.vit), m.essenceSlot); this.recalcHp(0, m); }   // 💠 그 포켓몬의 정수 전용 슬롯 (data/essence.js)
+
+  // ---------------- 💠 보스 정수 전용 슬롯 (m.essenceSlot) ----------------
+  //  한 판에 정수는 하나 — 파티(또는 보관함) 중 한 마리의 전용 슬롯에 들어 있다. 일반 도구 칸(MAX_EQUIP)은 하나도 쓰지 않는다
+  //  효과는 장착한 포켓몬의 mods 에만 — 그 포켓몬이 출전(this.m)했을 때만 전투에 켜진다
+  get essence() { const h = this.essenceHolder(); return h ? h.essenceSlot : null; }
+  essenceHolder() { return [...this.members, ...Object.values(this.stored || {})].find(m => m && m.essenceSlot) || null; }
+  essenceIdx() { return this.members.findIndex(m => m.essenceSlot); }
+  essenceActive() { return !!(this.m && this.m.essenceSlot); }
+  // 정수를 i번째 포켓몬의 전용 슬롯에 (i 생략: 지금 장착한 포켓몬 · 없으면 출전 포켓몬) — ess 가 null 이면 떼어 낸다
+  setEssence(ess, i = null) {
+    const holder = this.essenceHolder(), at = i != null && this.members[i] ? this.members[i] : holder || this.m;
+    for (const m of [...this.members, ...Object.values(this.stored || {})]) if (m.essenceSlot) { m.essenceSlot = null; if (m !== at) this.refreshMods(m); }
+    if (ess && at) at.essenceSlot = { id: ess.id, lv: Math.max(0, Math.min(3, ess.lv || 0)) };
+    if (at) this.refreshMods(at);
+    return at;
+  }
+  // 영구 강화 (GameScene.absorbEssence): 장착한 슬롯의 정수를 그 자리에서 lv 로 — 새 정수를 만들지 않는다
+  upgradeEssence(lv) {
+    const h = this.essenceHolder();
+    if (!h) return null;
+    h.essenceSlot = { id: h.essenceSlot.id, lv: Math.max(0, Math.min(3, lv)) };
+    this.refreshMods(h);
+    return h;
+  }
+  // 포켓몬센터: 정수를 파티의 to번째 포켓몬 전용 슬롯으로 옮긴다 (scenes/CenterMenu.js)
+  moveEssence(to) {
+    const h = this.essenceHolder(), m = this.members[to];
+    if (!h || !m || h === m) return false;
+    m.essenceSlot = h.essenceSlot; h.essenceSlot = null;
+    this.refreshMods(h); this.refreshMods(m);
+    return true;
   }
 
   // ---------------- 가방 소모품 (포켓샵에서 산 회복약 · 기력의조각 · 영양제) ----------------
@@ -860,6 +888,12 @@ export class Player extends Actor {
     const m = kept || this.makeMember(key);
     delete this.stored[key];
     if (old) { if (this.mega.active && i === this.idx) { this.megaSkillsOff(old); old.mega = false; } old.cd = { z: 0, x: 0, c: 0, r: 0 }; this.stored[old.key] = old; }
+    this.essMoved = null;
+    if (old && old.essenceSlot && !m.essenceSlot) {   // 💠 정수는 파티를 떠나지 않는다: 보관함으로 가는 포켓몬의 정수 → 그 자리에 들어오는 포켓몬의 전용 슬롯
+      m.essenceSlot = old.essenceSlot; old.essenceSlot = null;
+      this.refreshMods(old); this.refreshMods(m);
+      this.essMoved = { from: old, to: m };
+    }
     if (i >= this.members.length) { i = this.members.length; this.members.push(m); } else this.members[i] = m;
     m.maxhp = this.maxHpOf(m);
     m.hp = kept ? Math.max(1, Math.min(m.maxhp, m.hp || m.maxhp)) : m.maxhp; m.alive = true;

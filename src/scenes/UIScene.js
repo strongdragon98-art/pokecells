@@ -34,7 +34,8 @@ import { installShopMenu } from './ShopMenu.js';
 import { installCenterMenu } from './CenterMenu.js';
 import { installMegaPicker } from './MegaPicker.js';
 import { multiMega } from '../data/megaForms.js';
-import { ESSENCES } from '../data/essence.js';
+import { ESSENCES, ESSENCE_GOLD, ESSENCE_VIOLET, essenceBadge } from '../data/essence.js';
+import { essenceDiamond } from '../systems/EssenceUI.js';
 import { npcArt } from '../game/Npc.js';
 import { bossHome, TEST_LANDMARKS, landmarkCi } from '../game/TestRoom.js';
 // 🃏 카드 샌드박스 적용 단계 (0 명함 · 1~3 강화 — data/tm.js applyCard 를 그 단계까지 거듭한다)
@@ -230,6 +231,11 @@ export default class UIScene extends Phaser.Scene {
     this.tDiff = hkText(this, 19, 134, '', 7.5, '#ffb070', { bold: true }).setDepth(3.1).setInteractive({ useHandCursor: true });
     this.tDiff.on('pointerdown', () => { const gs = this.gs; if (gs && gs.player && !gs.overlay && !gs.over) { Sfx.play('select'); gs.togglePause(); } });
     this.tEss = hkText(this, 19, 150, '', 7.5, '#d8b0ff', { bold: true }).setDepth(3.1);   // 💠 2회차 보스 정수 (data/essence.js)
+    // 💠 초상화 모서리 정수 미니 배지 (출전 포켓몬이 정수를 장착했을 때만 · 빛난다) + 대기 포켓몬 초상화의 작은 마름모 (꺼짐)
+    this.gEss = this.add.graphics().setDepth(3.2); this.essPulse = 0;
+    this.essGlow = this.add.image(V.x + 18, V.y + 17, 'glow').setBlendMode(ADD).setDepth(3.15).setVisible(false);
+    this.tEssB = hkText(this, V.x + 18, V.y + 17, '', 6.5, '#ffe8b0', { bold: true, origin: .5 }).setDepth(3.3);
+    this.tEssI = hkText(this, V.x + 7, V.y + 17, '', 7, '#ffffff', { origin: .5 }).setDepth(3.3);
     this.tMastery = hkText(this, B.x, B.y + 4, '', 8, '#ffe8a8', { origin: [.5, 0] }).setDepth(3);
     this.tSideRoom = hkText(this, B.x, B.y + 21, '', 7, '#ff9ab8', { origin: [.5, 0] }).setDepth(3).setVisible(false);   // 지금 선 샛길 구역: 남은 침식 포켓몬 · 정화 완료
     this.tOrbs = hkText(this, B.x, B.y + 21, '', 8, '#ffe8c0', { origin: [.5, 0] }).setDepth(3).setVisible(false);   // 성도: 성수의 구슬 현황 (drawOrbs)
@@ -353,6 +359,7 @@ export default class UIScene extends Phaser.Scene {
     this.handlers = {
       toast: (s, id) => this.toast(s, id),
       banner: (a, b) => this.banner(a, b),
+      essenceUp: () => { this.essPulse = 1; },   // 💠 정수 영구 강화: HUD 배지가 크게 빛난다 (GameScene.absorbEssence)
       area: a => this.areaTitle(a),
       overlay: kind => kind === 'map' ? this.showMap() : kind === 'inv' ? (this.invMember = null, this.showInv()) :   // 가방은 열 때마다 출전 중인 포켓몬부터
          kind === 'tm' ? (this.tmModal = this.gs.tmActive && this.gs.tmActive.sandbox ? { step: 'who', target: null, tip: null } : null, this.showTM())
@@ -562,6 +569,7 @@ export default class UIScene extends Phaser.Scene {
     const d = diff(), t = this.tDiff, g = this.gDiff, show = !!(this.gs && this.gs.player);
     this.diffPulse = Math.max(0, (this.diffPulse || 0) - delta / 900);
     g.clear(); t.setVisible(show); if (this.tEss) this.tEss.setVisible(false);
+    this.drawEssBadge(delta, show);
     if (!show) return;
     t.setText(diffBadge(d)).setColor(d.hex);
     const w = t.width + 10, x = t.x - 5, y = t.y - 2, k = this.diffPulse;
@@ -572,10 +580,38 @@ export default class UIScene extends Phaser.Scene {
     const ess = this.gs.player.essence, E = ess && ESSENCES[ess.id], te = this.tEss;
     te.setVisible(!!E);
     if (!E) return;
-    te.setText(`${E.icon} ${E.name.replace(/의 /, ' ').replace(/ 정수$/, '')} +${ess.lv}${'★'.repeat(ess.lv)}`).setColor(Phaser.Display.Color.ValueToColor(E.color).lighten(25).rgba);
+    const p = this.gs.player, h = p.essenceHolder(), on = p.essenceActive();
+    te.setText(`💠 ${E.name.replace(/의 /, ' ').replace(/ 정수$/, '')} ${essenceBadge(ess.lv)}${'★'.repeat(ess.lv)} · ${on ? '켜짐' : `${h ? p.formName(h) : ''} 대기`}`).setColor(on ? Phaser.Display.Color.ValueToColor(E.color).lighten(25).rgba : HK.dim);
     const ew = te.width + 10;
     g.fillStyle(0x07050c, .62); g.fillRoundedRect(te.x - 5, te.y - 2, ew, 13, 5);
     g.lineStyle(1, E.color, .55); g.strokeRoundedRect(te.x - 5, te.y - 2, ew, 13, 5);
+  }
+  // 💠 출전 포켓몬 초상화 오른쪽 아래 모서리: 정수 미니 배지 [💠 +1] (켜져 있을 때 은은하게 맥동 · 강화되면 크게) · 대기 포켓몬이 들고 있으면 그 초상화에 작은 마름모
+  drawEssBadge(delta, show) {
+    const g = this.gEss, gs = this.gs, p = gs && gs.player, ess = show && p ? p.essence : null, E = ess && ESSENCES[ess.id];
+    g.clear();
+    const on = !!(E && p.essenceActive());
+    this.tEssB.setVisible(on); this.tEssI.setVisible(on); this.essGlow.setVisible(on);
+    if (!E) return;
+    this.essPulse = Math.max(0, (this.essPulse || 0) - delta / 1600);
+    const k = this.essPulse, t = this.time.now / 1000;
+    if (on) {
+      const x = V.x + 13, y = V.y + 17, w = 26, col = E.color;
+      this.essGlow.setTint(col).setScale(.55 + k * 1.2 + Math.sin(t * 3) * .05).setAlpha(.35 + k * .5 + Math.sin(t * 3) * .1);
+      g.fillStyle(0x140c24, .95); g.fillRoundedRect(x - 10, y - 6, w, 12, 5);
+      g.lineStyle(1.2, ESSENCE_VIOLET, .95); g.strokeRoundedRect(x - 10, y - 6, w, 12, 5);
+      g.lineStyle(1, ESSENCE_GOLD, .5 + k * .5); g.strokeRoundedRect(x - 8.5, y - 4.5, w - 3, 9, 4);
+      this.tEssI.setText(E.icon).setPosition(x - 4, y);
+      this.tEssB.setText(essenceBadge(ess.lv)).setPosition(x + 8, y).setColor(ess.lv ? '#ffd27a' : '#e8c8ff');
+      if (k > 0) { g.lineStyle(2, ESSENCE_GOLD, k); g.strokeCircle(V.x, V.y, 24 + (1 - k) * 14); }
+    }
+    // 대기 포켓몬이 들고 있으면: 그 초상화 오른쪽 위 작은 마름모 (흐리게 — 출전하면 켜진다)
+    const others = p.members.map((mm, i) => ({ mm, i })).filter(o => o.i !== p.idx);
+    others.slice(0, 2).forEach((o, j) => {
+      if (!o.mm.essenceSlot) return;
+      const b = this.bench[j], x = b.x + 11, y = b.y - 11;
+      essenceDiamond(g, x, y, 4.5, { filled: true, color: E.color });
+    });
   }
   // 일시정지 메뉴의 난이도 줄: [◀] 🔥 어려움 (HARD) · 기준 [▶] + 한 줄 요약
   drawPauseDiff() {
