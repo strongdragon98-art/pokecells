@@ -13,6 +13,8 @@ import { Sfx } from '../systems/Audio.js';
 import { roomAt, roomAtCell } from './World.js';
 import { makeTrainerArt, TRAINERS } from './Trainer.js';
 import { windLiftArt } from '../systems/ArenaBackdrop.js';
+import { ChunkGfx } from '../systems/ChunkGfx.js';
+import { CULL_PAD, cullBox, cullOne } from '../systems/WorldCull.js';
 
 const ADD = Phaser.BlendModes.ADD;
 const WARM = 0xffc070;
@@ -2554,14 +2556,21 @@ export class Props {
     for (const r of this.byRoom.keys()) this.shown.add(r);
     this.cullT = 0;
   }
-  // 카메라 둘레 한 화면 안에 걸친 방만 메인 카메라에 그린다
+  // 카메라 둘레 한 화면 안에 걸친 방만 보고, 그 방 소품도 저마다의 범위가 카메라 둘레(CULL_PAD)에 걸린 것만 메인 카메라에 그린다 (systems/WorldCull.js)
+  //  (예전엔 방 단위라 화면 밖 소품이 대부분 그대로 그려졌다 — 필드에서 그린 이미지의 3/4)
   cull(view) {
     const cam = this.s.cameras.main, id = cam.id, pad = 260;
+    const x0 = view.x - CULL_PAD, y0 = view.y - CULL_PAD, x1 = view.right + CULL_PAD, y1 = view.bottom + CULL_PAD;
     for (const [r, list] of this.byRoom) {
       const near = r.right > view.x - pad && r.left < view.right + pad && r.bottom > view.y - pad && r.top < view.bottom + pad;
-      if (near === this.shown.has(r)) continue;
-      if (near) this.shown.add(r); else this.shown.delete(r);
-      for (const o of list) o.cameraFilter = near ? (o.cameraFilter & ~id) : (o.cameraFilter | id);
+      if (!near) {
+        if (!this.shown.has(r)) continue;
+        this.shown.delete(r);
+        for (const o of list) o.cameraFilter = o.cameraFilter | id;
+        continue;
+      }
+      this.shown.add(r);
+      for (const o of list) { const cb = cullBox(o); if (cb) cullOne(o, cb, id, x0, y0, x1, y1); else if (o.cameraFilter & id) o.cameraFilter = o.cameraFilter & ~id; }
     }
   }
 
@@ -2633,7 +2642,7 @@ export class Props {
 
   // 보이는 통과 발판(나무다리·철제)에 난간: 양 끝과 2칸마다 기둥, 위·중간 가로대
   buildRails() {
-    const g = this.add(this.s.add.graphics().setDepth(11)), { grid, cols, rows } = this.level, metal = this.stage.plat === 'metal';
+    const g = this.add(new ChunkGfx(this.s, 11)), { grid, cols, rows } = this.level, metal = this.stage.plat === 'metal';
     const post = metal ? 0x34343c : 0x3a2618, rail = metal ? 0x50505a : 0x5a3a22;
     // 숨은 작은 샛길 안쪽 디딤 발판은 난간 없이 (흙 덮개 위로 난간이 비치지 않게)
     const hid = new Set();

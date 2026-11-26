@@ -263,7 +263,7 @@ export const GameMenu = {
       C.add(hkText(this, DX + 8, CY + 168, body, 7.5, HK.dim, { style: { wordWrap: { width: DW - 16, useAdvancedWrap: true }, lineSpacing: 1, maxLines: 5 } }));
     };
     const btn = (label, fn, ok = true) => glassButton(this, DX + 6, CY + 226, DW - 12, 22, label, fn, { size: 8.5, bold: true, ls: 0, layer: C, primary: ok }).setEnabled(ok);
-    if (!s) info('소켓을 눌러 보세요', '일반 도구 2칸 + 전용 3칸\n💎 메가스톤 · ✨ Z크리스탈\n💠 보스 정수 (2회차 · 도구 칸과 따로)');
+    if (!s) info('소켓을 눌러 보세요', '일반 도구 2칸\n+ 전용 3칸:\n💎 메가스톤\n✨ Z크리스탈\n💠 보스 정수 (2회차)');
     else if (s.id === 'essence') {
       const h = p.essenceHolder(), hi = p.essenceIdx();
       if (s.ess) {

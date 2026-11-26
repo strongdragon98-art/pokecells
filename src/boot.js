@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { patchPhaser } from './systems/PhaserPatches.js';
 import BootScene from './scenes/BootScene.js';
 import TitleScene from './scenes/TitleScene.js';
 import LobbyScene from './scenes/LobbyScene.js';
@@ -28,6 +29,7 @@ export async function startGame() {
   } catch (e) { /* 글꼴을 못 불러와도 기본 글꼴로 진행 */ }
 
   installGuard();   // 한 프레임에서 오류가 나도 게임 루프가 멈추지 않게 (systems/Guard.js)
+  patchPhaser();   // ⚡ 같은 색 · 자간을 다시 넣으면 글자를 다시 굽지 않는다 (systems/PhaserPatches.js)
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -41,7 +43,8 @@ export async function startGame() {
     pipeline: { ShockwaveFX, ChromaFX },   // 화면 왜곡 충격파 · 색수차 후처리 (systems/PostFX.js)
     physics: { default: 'arcade', arcade: { gravity: { y: 900 }, fps: 60, debug: false, tileBias: 20 } },
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },   // 16:9 를 화면(안전 영역)에 꽉 맞추고 가운데로 — 회전·주소창 변화는 setupMobile 이 즉시 재계산
-    input: { keyboard: true, mouse: true, touch: true, activePointers: 4 },   // 멀티터치: 이동하면서 점프·스킬·대시 동시에
+    input: { keyboard: true, mouse: true, touch: true, activePointers: 4 },
+    loader: { maxRetries: 3 },   // 실패 · 중단 · 20초 무응답 요청은 3번까지 다시 받는다 (systems/PhaserPatches.js 의 로더 감시)   // 멀티터치: 이동하면서 점프·스킬·대시 동시에
     scene: [BootScene, TitleScene, LobbyScene, CutsceneScene, GameScene, UIScene, EndingScene]
   });
   window.__game = game;   // 개발 중 콘솔 확인용

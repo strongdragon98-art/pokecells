@@ -72,6 +72,8 @@ import { Sfx } from '../systems/Audio.js';
 import { megaForm } from '../data/megaForms.js';
 import { Music } from '../systems/Music.js';
 import { ESSENCES, ESSENCE_OF_BOSS, ESSENCE_MAX, essenceLvName } from '../data/essence.js';
+import { ChunkGfx, cullChunks } from '../systems/ChunkGfx.js';
+import { WorldCull } from '../systems/WorldCull.js';
 import { Settings, keyLabel } from '../systems/Settings.js';
 import { Save } from '../systems/Save.js';
 import { RunSave, seeded, newSeed, snapshotWorld, applyWorld, snapshotPlayer, restorePlayer } from '../systems/RunSave.js';
@@ -289,6 +291,7 @@ export default class GameScene extends Phaser.Scene {
     this.webgl = this.renderer.type === Phaser.WEBGL;
     this.enemies = []; this.pickups = []; this.chests = []; this.worldObjs = []; this.wanderers = [];
     this.inp = {}; this.paused = false; this.transitioning = false; this.over = false; this.cleaned = false;
+    this.chunkGfx = [];   // 🧩 구역 그림 목록 (systems/ChunkGfx.js)
     this.endingActive = false; this.endingGuard = null; this.critTalk = null; this.blizzard = null; this.essenceAt = null;   // 씬 인스턴스는 재사용된다 — 지난 판의 엔딩 · 대화 감시 · 눈보라 상태를 비운다
     this.dynLights = 0;
     this.keys = this.input.keyboard.addKeys('ONE,TWO,THREE,ESC,P,F2,F3,F4,N' + (this.test ? ',T,F1' : ''));   // 바꿀 수 없는 키 (나머지는 설정 → 키 설정, bindKeys) · 테스트룸은 T 패널 · F1 카드 샌드박스
@@ -436,7 +439,7 @@ export default class GameScene extends Phaser.Scene {
     if (this.webgl) this.lights.setAmbientColor(st.palette.ambient);
     this.ambient = Phaser.Display.Color.ValueToColor(st.palette.ambient).clone();
     // 방 사이 빈 셀은 단단한 암반 (오돌토돌한 점) · 지하 방 안쪽엔 동굴 벽 배경
-    const rock = this.add.graphics().setDepth(1.5), rc = shade(st.palette.wall2, .55);
+    const rock = new ChunkGfx(this, 1.5), rc = shade(st.palette.wall2, .55);   // 🧩 구역별로 나눠 화면에 걸린 곳만 그린다 (systems/ChunkGfx.js)
     const rockCell = (g, cx, cy) => {
       const x0 = cx * CW * TILE, y0 = cy * CH * TILE;
       g.fillStyle(rc, 1); g.fillRect(x0, y0, CW * TILE, CH * TILE);
@@ -447,7 +450,7 @@ export default class GameScene extends Phaser.Scene {
     this.labCover = null;
     const indoor = level.rooms.filter(r => r.lab || (r.tutorial && r.doors.some(d => d.U && d.U.lab)));
     if (indoor.length) {
-      const g = this.add.graphics().setDepth(15);
+      const g = new ChunkGfx(this, 15);
       for (const r of indoor) for (let cy = r.gy; cy < r.gy + r.gh; cy++) for (let cx = r.gx; cx < r.gx + r.gw; cx++) rockCell(g, cx, cy);
       this.labCover = { g, rooms: indoor };
       this.worldObjs.push(g);
@@ -455,7 +458,7 @@ export default class GameScene extends Phaser.Scene {
     // 건물 출입문(포털)로 이어진 두 방 (방울탑 정문 마당 ↔ 탑 안 1층): 한쪽에 있을 땐 다른 쪽을 암반으로 덮는다 — 벽 너머로 비치지 않는 독립된 던전
     this.portalCovers = [];
     for (const r of level.rooms) if (r.portalTo) for (const [show, hide] of [[r, r.portalTo], [r.portalTo, r]]) {
-      const g = this.add.graphics().setDepth(15).setVisible(false);
+      const g = new ChunkGfx(this, 15).setVisible(false);
       for (let cy = hide.gy; cy < hide.gy + hide.gh; cy++) for (let cx = hide.gx; cx < hide.gx + hide.gw; cx++) rockCell(g, cx, cy);
       this.portalCovers.push({ g, when: show, hide });
       this.worldObjs.push(g);
@@ -467,7 +470,7 @@ export default class GameScene extends Phaser.Scene {
       if (!realm.size) continue;
       const cellsOf = r => { const out = []; for (let cy = r.gy; cy < r.gy + r.gh; cy++) for (let cx = r.gx; cx < r.gx + r.gw; cx++) out.push([cx, cy]); return out; };
       const inCells = [...realm].flatMap(cellsOf), near = (cx, cy) => inCells.some(([x, y]) => Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 2);
-      const inside = this.add.graphics().setDepth(15).setVisible(false), outside = this.add.graphics().setDepth(15).setVisible(false);
+      const inside = new ChunkGfx(this, 15).setVisible(false), outside = new ChunkGfx(this, 15).setVisible(false);
       for (const r of level.rooms) for (const [cx, cy] of cellsOf(r)) { if (realm.has(r)) rockCell(outside, cx, cy); else if (near(cx, cy)) rockCell(inside, cx, cy); }
       this.realmCovers.push({ realm, inside, outside });
       this.worldObjs.push(inside, outside);
@@ -478,7 +481,7 @@ export default class GameScene extends Phaser.Scene {
     for (const r of level.rooms) if (r.under) this.worldObjs.push(this.add.tileSprite(r.left - 32, r.top - 32, r.right - r.left + 64, r.bottom - r.top + 64, `bgcave:${si}`).setOrigin(0).setDepth(2));
     // 상처약·페이크 굴: 안쪽엔 어두운 흙벽을 깔고, 들어서기 전까지는 흙 타일로 덮어 둔다 (환영 벽 너머 숨은 굴)
     this.covers = [];
-    const back = this.add.graphics().setDepth(9.5);
+    const back = new ChunkGfx(this, 9.5);
     for (const sd of level.sides) {
       for (const [x, y] of sd.cells) {
         back.fillStyle(0x15111c, 1); back.fillRect(x * TILE, y * TILE, TILE, TILE);
@@ -580,6 +583,7 @@ export default class GameScene extends Phaser.Scene {
     this.events.emit('stage', si, st);
     Music.play(st.bgm);
     this.buildBossProps();
+    this.worldCull = new WorldCull(this).add(this.worldObjs);   // 🧩 화면 밖 정적 월드 오브젝트는 메인 카메라에서 숨긴다 (systems/WorldCull.js)
     this.time.delayedCall(450, () => { if (this.level === level) { this.enterArea(this.room, true); if (this.room.type === 'village') this.visitHub(this.room); } });
     if (this.tutorial !== undefined) this.setupTutorial();   // 지방을 옮겨 다시 지을 때 (처음 지을 땐 create 가 진행 저장을 되살린 뒤에 부른다)
   }
@@ -1698,6 +1702,8 @@ export default class GameScene extends Phaser.Scene {
     this.readInput();
     this.dialogWatchdog();   // 🛡️ 이야기 대화 닫힘 감시 (일시정지 · 창이 떠 있어도)
     if (this.endingGuard && !this.endingActive && this.game.loop.time - this.endingGuard > 1500) this.triggerEndingCinematic('guard');
+    cullChunks(this);   // 🧩 화면 밖 구역의 정적 그림은 그리지 않는다 (systems/ChunkGfx.js)
+    if (this.worldCull) this.worldCull.update(dt);
     if (this.paused || this.over) return;
     if (this.blizzard) this.updateBlizzard(dt);   // ❄️ 레드의 눈보라
     if (this.fx.updateHitStop()) return;
@@ -1915,7 +1921,7 @@ export default class GameScene extends Phaser.Scene {
       if (a <= .02) { if (e.shadowA) { e.shadowA.setVisible(false); e.shadowB.setVisible(false); } continue; }
       // 공중의 적은 아래 바닥에 그림자가 진다 (높을수록 작고 옅게)
       const gy = e.flying || e.def.noclip ? this.groundBelow(e.x, e.bottom) : e.bottom;
-      const far = Math.max(.25, 1 - Math.max(0, gy - e.bottom) / 140);
+      const far = Math.round(Math.max(.25, 1 - Math.max(0, gy - e.bottom) / 140) * 8) / 8;   // 1/8 단위 (그림자 크기 조합을 줄인다)
       // 발밑 오라는 은은하게: 예전 크기의 약 55% · 투명도 0.15~0.2 (포켓몬 도트가 먼저 보이도록)
       const lv = e.cLv || 1, W = (e.b.width * .9 + 10) * (e.boss ? 1.3 : .85 + lv * .1) * .55 * (.94 + Math.sin(t * 4 + e.auraT) * .06) * far;
       if (!e.shadowA) { e.shadowA = this.add.image(0, 0, 'px').setOrigin(0).setDepth(17.99); e.shadowB = this.add.image(0, 0, 'px').setOrigin(0).setDepth(17.995); }
@@ -1945,9 +1951,10 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  // 도트 타원 텍스처: 가로 반지름(0.5 단위)·세로 반지름별로 처음 한 번만 굽는다 (textures.exists 로 재사용)
+  // 도트 타원 텍스처: 가로 · 세로 반지름(1px 단위)별로 처음 한 번만 굽는다 (textures.exists 로 재사용)
+  //  예전엔 0.5px 단위 + 높이마다 바뀌는 크기라, 나는 보스(레쿠쟈 등) 밑 그림자가 프레임마다 새 텍스처를 구웠다 (스파이크 · 텍스처 누적 — 2026-11 측정)
   ellipseTex(rx, ry) {
-    rx = Math.round(rx * 2) / 2;
+    rx = Math.max(1, Math.round(rx));
     const R = Math.max(1, Math.round(ry)), cx0 = Math.ceil(rx) + 1, key = `cel-${rx}-${R}`;
     if (!this.textures.exists(key)) {
       const g = this.make.graphics({ x: 0, y: 0 }, false);
