@@ -3,7 +3,7 @@
 //   1/3 🛡️ 지상 패링(↓ + Z): 결계 앞 훈련용 코일이 느리고 선명한 노란 에너지 볼을 쏜다 (맞아도 피해 0) → 패링한 반사탄이 코일(결계 핵)에 꽂히면 해제
 //   2/3 🦅 공중 기동: 한 번에 하나씩 차근차근 — ① 점프 → ② 점프해서 공중에서 Z 로 떠 있는 표적 치기 → ③ 점프해서 공중에서 ↓ + Z 내려찍기 (바닥 표식)
 //       단계마다 성공 알림 · 잠깐 쉬었다 다음 안내 · 표적 근처에서 공중 공격만 하면 인정 (빗맞아도) · 예전의 자동으로 튕겨 올리는 가시는 뺐다 (헷갈렸다)
-//   3/3 💥 대시 회피 & 차징 샷: 균열된 방어벽 앞 훈련 교관 드론이 🔴 붉은 안광(패링 불가) 충격파를 예고하고 쏜다 → Shift 대시 무적으로 1회 뚫고 지나가기 + Z 홀드 차징 샷으로 균열 벽 파괴
+//   3/3 💥 대시 회피 & 차징 샷: 한 단계씩 — ① 훈련 교관 드론의 🔴 붉은 안광(패링 불가) 충격파를 Shift 대시 무적으로 1회 뚫고 지나가기 → ② Z 홀드 차징 샷으로 균열 벽 파괴
 //  진행: player.quests.tut (0 · 1 · 2 = 다음 훈련 · 3 = 완료 · RunSave 에 함께 남는다). 새 모험만 0 에서 시작 — 예전 진행 저장(quests.tut 없음)은 이미 마친 것으로 본다
 //  건너뛰기: 화면 오른쪽 위 버튼(터치) · ESC 두 번 (systems/TutorialHud.js · GameScene.update) — 2회차 · 테스터용
 //  맵 생성 · 저장 서명(world 데이터)은 건드리지 않는다: 결계는 GameScene.gateGroup 의 정적 몸체 · 그림은 이 모듈의 그래픽 · 훈련 탄은 Combat 의 적 탄(q.training)
@@ -41,7 +41,7 @@ export class ActionTutorial {
     //  결계에 바짝 붙어 서도 탄이 결계까지 60 ~ 90px 를 날아오도록 장치는 그만큼 뒤에 둔다 (반응할 틈)
     const g1 = this.gates[0]; g1.bodyX = g1.bx; g1.lx = g1.bx + 88; g1.ly = this.floor - 17;
     const g2 = this.gates[1]; g2.bodyX = g2.bx; g2.ox = g2.bx - 74; g2.oy = this.floor - 50; g2.orbAlive = true; g2.sub = 0; g2.subWait = 0;   // 표적: 짧은 점프로도 닿는 높이 · sub: 0 점프 · 1 공중 공격 · 2 내려찍기
-    const g3 = this.gates[2]; g3.bodyX = g3.bx - 96; g3.wall = { x: g3.bx - 12, y: this.top, w: 22, h: this.floor - this.top }; g3.dx = g3.bx - 30; g3.dy = this.floor - 40;
+    const g3 = this.gates[2]; g3.bodyX = g3.bx - 96; g3.wall = { x: g3.bx - 12, y: this.top, w: 22, h: this.floor - this.top }; g3.dx = g3.bx - 30; g3.dy = this.floor - 40; g3.sub = 0; g3.subWait = 0;   // sub: 0 대시 회피 · 1 차징 샷
     for (const [k, gt] of this.gates.entries()) {
       gt.idx = k; gt.state = k < this.i ? 'done' : 'wait'; gt.raise = 0; gt.shotT = 1.2; gt.warnT = 0;
       if (gt.state === 'done') continue;
@@ -161,6 +161,7 @@ export class ActionTutorial {
   tickDash(gt, dt) {
     const s = this.s, p = s.player;
     gt.warnT = Math.max(0, gt.warnT - dt);
+    if (gt.subWait > 0) gt.subWait -= dt;
     if (gt.dodged || p.x > gt.bodyX || p.x < gt.trig - 160) return;
     if (s.combat.projs.some(q => q.training && q.tut === gt.idx && !q.dead && q.owner === 'enemy')) return;
     gt.shotT -= dt;
@@ -186,7 +187,7 @@ export class ActionTutorial {
       if (kind === 'body' && (p.dash || p.dashEvadeT > 0)) {   // 대시 무적으로 뚫고 지나갔다
         if (!q.dodged) {
           q.dodged = true;
-          if (!gt.dodged) { gt.dodged = true; s.fx.floatText(p.x, p.b.y - 26, '💨 회피 성공! 이제 Z 를 꾹 — 차징 샷으로 벽을!', '#9affd8', 10); Sfx.play('select'); this.checkDash(gt); }
+          if (!gt.dodged) { gt.dodged = true; this.subDone(gt, '✔ 대시 회피 성공! (대시 중엔 무적)'); }   // ① → ② 차징 샷
         }
         return false;
       }
@@ -223,9 +224,10 @@ export class ActionTutorial {
     if (gt.key === 'dash') {
       const w = gt.wall;
       if (!over(w.x, w.y, w.x + w.w, w.y + w.h)) return;
+      if (gt.sub === 0) { if (this.t - (gt.nudge || -9) > 1.5) { gt.nudge = this.t; s.fx.floatText(w.x, this.floor - 50, '벽은 다음 단계! 먼저 붉은 충격파를 Shift 대시로 피하자', '#ffd8a0', 9); } return; }
+      if (gt.subWait > 0) return;
       if (src !== 'charge') { if (this.t - (gt.nudge || -9) > 1.5) { gt.nudge = this.t; s.fx.floatText(w.x, this.floor - 50, '꿈쩍도 않는다… Z 를 꾹 눌렀다 떼는 차징 샷!', '#ffd8a0', 9); } return; }
       if (!gt.charged) { gt.charged = true; s.fx.burst(w.x + w.w / 2, this.floor - 40, [0xb8a890, 0xffffff], 14, 140, { up: 90 }); s.fx.shake(.008, 140); Sfx.play('crack'); }
-      if (!gt.dodged) this.tip('벽에 금이 더 갔다! 이제 붉은 충격파를 Shift 대시로 1번 피하면 무너진다', '#ffd8a0');
       this.checkDash(gt);
     }
   }

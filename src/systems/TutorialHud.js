@@ -48,11 +48,19 @@ export class TutorialHud {
         keys: gt.subWait > 0 ? [] : [[[J]], [[J], '→', [Z]], [[J], '→', ['↓'], '+', [Z]]][sub]
       };
     }
-    return {
-      title: '💥 [필수 전술 훈련 3/3 : 대시 회피 & 차징 샷]',
-      body: `🔴 붉은 안광 공격은 패링이 불가능합니다! [${D}] 대시로 피한 뒤, [${Z}]${touch ? ' 버튼' : '키'}를 꾹 모았다 떼는 '차징 샷'으로 앞의 균열 벽을 부수고 나아가세요!`,
-      prog: `(대시 회피: ${gt.dodged ? 1 : 0} / 1 · 차징 샷: ${gt.charged ? 1 : 0} / 1)`, keys: [[D], '→', [Z, 'hold']]
-    };
+    {   // 3/3 한 단계씩: ① 대시 회피 → ② 차징 샷 (game/Tutorial.js gt.sub)
+      const sub = Math.min(1, gt.sub || 0), names = ['대시 회피', '차징 샷'];
+      const bodies = [
+        `🔴 붉은 안광 공격은 패링할 수 없어요! 충격파가 닿기 직전 [${D}] 대시로 뚫고 지나가세요 (대시 중엔 무적)`,
+        `이번엔 [${Z}]${touch ? ' 버튼을' : ' 키를'} 꾹 눌러 기를 모았다가 떼세요 — '차징 샷'으로 앞의 균열 벽을 부숩니다!`
+      ];
+      return {
+        title: `💥 [필수 전술 훈련 3/3 : 대시 회피 & 차징 샷 — ${sub + 1}단계 / 2]`,
+        body: gt.subWait > 0 ? '좋아요! 다음 단계로 넘어갑니다…' : bodies[sub],
+        prog: names.map((n, k) => `${k < (gt.sub || 0) ? '✔' : k === sub ? '▶' : '○'} ${n}`).join('   ·   '),
+        keys: gt.subWait > 0 ? [] : [[[D]], [[Z, 'hold']]][sub]
+      };
+    }
   }
   // 돌려주는 값: 오른쪽 위 정화 진행도를 내릴 높이 (건너뛰기 버튼이 보이면)
   update(time) {
