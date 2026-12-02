@@ -77,7 +77,7 @@ import { WorldCull } from '../systems/WorldCull.js';
 import { Settings, keyLabel } from '../systems/Settings.js';
 import { Save } from '../systems/Save.js';
 import { RunSave, seeded, newSeed, snapshotWorld, applyWorld, snapshotPlayer, restorePlayer } from '../systems/RunSave.js';
-import { ActionTutorial, TUT_DONE } from '../game/Tutorial.js';
+import { ActionTutorial, TUT_DONE, buildTrainingRoom } from '../game/Tutorial.js';
 import { diff } from '../data/difficulty.js';
 import { itemArt, shade, TILE_MARGIN, TILE_SPACING } from '../systems/Textures.js';
 import { rollCards, applyCard, TM_CARDS, heldLv, dressCard, CARD_MAX_LV, BONUS_CARDS, cardScore, ownedUpgrades, upgradeInfo, sideSteps, MASTERY_HEAL, MASTERY_CARDS } from '../data/tm.js';
@@ -506,6 +506,7 @@ export default class GameScene extends Phaser.Scene {
     this.drawBreakables();
     this.props = new Props(this, level, st, si);
     this.npcs = new Npcs(this, level, this.props);   // 마을 사람들 · 오박사 (말을 걸면 대화창)
+    { const lab = !level.test && si === 0 && (level.rooms.find(r => r.lab && r.main) || level.rooms.find(r => r.lab)); this.trainRoom = lab ? buildTrainingRoom(this, lab) : null; }   // 🎓 오박사 앞 훈련장 (붉은 매트 · 펜스 · 훈련 포탑 — game/Tutorial.js)
     this.side = level.purified || this.test ? null : new SideRooms(this, level, this.sideRoomsOf(level));   // ✨ 샛길 정화 구역: 침식 덩굴 · 안개 / 정화한 방은 성역
     const hooh = level.test ? null : level.rooms.find(r => r.boss === 'ho-oh' && r.type === 'boss');
     this.altar = hooh ? new HoohAltar(this, hooh) : null;   // 🌈 방울탑 최상층 삼색 방울의 제단: 성수의 구슬 셋을 바쳐야 칠색조가 강림한다
@@ -745,6 +746,7 @@ export default class GameScene extends Phaser.Scene {
     this.torches = [];
     if (this.playerColliders) { this.playerColliders.forEach(dropCollider); this.playerColliders = null; }
     if (this.tutorial) { this.tutorial.destroy(); this.tutorial = null; }   // 훈련 결계 몸체는 아래 gateGroup 과 함께
+    this.trainRoom = null;   // 훈련장 그림은 worldObjs 와 함께 내려간다
     if (this.gateGroup) { this.gateGroup.destroy(true); this.gateGroup = null; }
     this.gates = [];
     if (this.level) for (const r of this.level.rooms) { if (r.map) r.map.destroy(); r.map = r.layer = r.ts = null; }

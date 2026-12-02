@@ -191,6 +191,7 @@ class AudioSys {
       case 'purify': this.arp([1047, 1319, 1568], .045, 'triangle', .05); break;
       case 'recall': this.tone(440, .22, 'sine', .07, 1300); this.tone(880, .18, 'square', .02, 1600, .03); this.hiss(.18, .05, 3800, .02, 3); break;
       case 'gate': this.hiss(.25, .12, 300); this.tone(140, .25, 'square', .05, 60); break;
+      case 'barrier_off': this.hiss(.9, .09, 2600); this.tone(1400, .8, 'sine', .05, 180); this.tone(700, .7, 'triangle', .03, 90, .08); break;   // 🎓 훈련장 통제 결계 해제 (쉬이잉)
       case 'door': this.tone(1400, .03, 'square', .025); this.nz(.22, .1, 'bandpass', 700, 4, .03, 300); this.drop(320, 190, .2, 'triangle', .04, .03); break;   // 딸깍 + 끼이익
       case 'doorshut': this.drop(150, 60, .14, 'sine', .22); this.nz(.08, .2, 'lowpass', 800, .8); this.tone(1100, .03, 'square', .02, 0, .07); break;   // 쿵 + 딸깍
       case 'echarge': this.tone(1500, .12, 'square', .02, 1600); this.tone(760, .16, 'triangle', .035, 900, .02); break;   // 보스 · 엘리트 탄 충전음: 날카롭게 치솟는 찡

@@ -625,7 +625,7 @@ export function buildChapter(ch, ci, retry = 0) {
       });
     };
     for (const r of rooms) {
-      if (r.lab) placeNpcs(r, LAB, [r.tx0 + 12, r.tx0 + 26, r.tx0 + 40]);
+      if (r.lab) placeNpcs(r, LAB, [r.tx0 + 12, r.tx0 + 49, r.tx0 + 52]);   // 오박사 · 연구원 둘 (연구원은 오박사 앞 훈련 매트 밖 · 출구 쪽 — game/Tutorial.js 훈련장)
       else if (r.type === 'village' && TOWNS[r.city]) { const b = r.tx0 + 1; placeNpcs(r, TOWNS[r.city], [b + 13, b + 52, b + 18, b + 33]); }
     }
     // ---- 정문(포털)으로만 들어가는 독립 던전 (성도 방울탑 · 신오 창기둥 · 깨어진 세계) ----
