@@ -1,7 +1,8 @@
 // 🎓 실전 체험형 강제 조작 튜토리얼 (Interactive Action-Gate Tutorial) — 관동 첫 방 · 오박사 연구소
 //  NPC 에게 말을 걸지 않아도, 연구소를 오른쪽으로 걸어가며 세 지점을 지나는 순간 앞길에 훈련 결계가 솟고, 그 조작을 직접 성공해야 결계가 깨진다
 //   1/3 🛡️ 지상 패링(↓ + Z): 결계 앞 훈련용 코일이 느리고 선명한 노란 에너지 볼을 쏜다 (맞아도 피해 0) → 패링한 반사탄이 코일(결계 핵)에 꽂히면 해제
-//   2/3 🦅 공중 기동 & 내려찍기: 바닥에 낮은 훈련용 가시(닿으면 위로 튕길 뿐 피해 0) · 공중에 뜬 훈련용 부유 표적 → 공중에서 평타 · ↓ + Z 내려찍기 · 공중에서 쏜 탄으로 파쇄
+//   2/3 🦅 공중 기동: 한 번에 하나씩 차근차근 — ① 점프 → ② 점프해서 공중에서 Z 로 떠 있는 표적 치기 → ③ 점프해서 공중에서 ↓ + Z 내려찍기 (바닥 표식)
+//       단계마다 성공 알림 · 잠깐 쉬었다 다음 안내 · 표적 근처에서 공중 공격만 하면 인정 (빗맞아도) · 예전의 자동으로 튕겨 올리는 가시는 뺐다 (헷갈렸다)
 //   3/3 💥 대시 회피 & 차징 샷: 균열된 방어벽 앞 훈련 교관 드론이 🔴 붉은 안광(패링 불가) 충격파를 예고하고 쏜다 → Shift 대시 무적으로 1회 뚫고 지나가기 + Z 홀드 차징 샷으로 균열 벽 파괴
 //  진행: player.quests.tut (0 · 1 · 2 = 다음 훈련 · 3 = 완료 · RunSave 에 함께 남는다). 새 모험만 0 에서 시작 — 예전 진행 저장(quests.tut 없음)은 이미 마친 것으로 본다
 //  건너뛰기: 화면 오른쪽 위 버튼(터치) · ESC 두 번 (systems/TutorialHud.js · GameScene.update) — 2회차 · 테스터용
@@ -39,7 +40,7 @@ export class ActionTutorial {
     // 결계 몸체(bodyX)는 플레이어 쪽 · 훈련 장치는 그 너머 — 코일 · 드론의 탄이 결계를 지나 플레이어에게 날아온다
     //  결계에 바짝 붙어 서도 탄이 결계까지 60 ~ 90px 를 날아오도록 장치는 그만큼 뒤에 둔다 (반응할 틈)
     const g1 = this.gates[0]; g1.bodyX = g1.bx; g1.lx = g1.bx + 88; g1.ly = this.floor - 17;
-    const g2 = this.gates[1]; g2.bodyX = g2.bx; g2.ox = g2.bx - 74; g2.oy = this.floor - 58; g2.orbAlive = true;   // 표적: 점프 오르내리는 중간 높이 (꾹 점프 · 짧은 점프 모두 닿게)
+    const g2 = this.gates[1]; g2.bodyX = g2.bx; g2.ox = g2.bx - 74; g2.oy = this.floor - 50; g2.orbAlive = true; g2.sub = 0; g2.subWait = 0;   // 표적: 짧은 점프로도 닿는 높이 · sub: 0 점프 · 1 공중 공격 · 2 내려찍기
     const g3 = this.gates[2]; g3.bodyX = g3.bx - 96; g3.wall = { x: g3.bx - 12, y: this.top, w: 22, h: this.floor - this.top }; g3.dx = g3.bx - 30; g3.dy = this.floor - 40;
     for (const [k, gt] of this.gates.entries()) {
       gt.idx = k; gt.state = k < this.i ? 'done' : 'wait'; gt.raise = 0; gt.shotT = 1.2; gt.warnT = 0;
@@ -109,22 +110,43 @@ export class ActionTutorial {
     Sfx.play('eshot');
   }
 
-  // 2/3 공중: 표적은 둥실 · 가시는 닿으면 위로 튕긴다 (피해 없음) · 내려찍기가 표적을 지나쳐도 파쇄
+  // 2/3 공중 기동 — 한 단계씩: ① 점프 → ② 공중에서 Z (떠 있는 표적) → ③ 공중에서 ↓ + Z 내려찍기 (바닥 표식)
+  //  훈련 구간(결계 앞) 안에서만 센다 · 단계를 마치면 0.8초 쉬었다가 다음 안내 (HUD 가 gt.sub 로 체크리스트를 그린다)
   tickAir(gt, dt) {
-    const s = this.s, p = s.player, oy = gt.oy + Math.sin(this.t * 2.4) * 4;
-    gt.oyNow = oy;
-    if (p.onGround && Math.abs(p.x - gt.ox) < 36 && p.bottom > this.floor - 3 && !p.dash) {
-      p.b.setVelocityY(-330);
-      s.fx.burst(p.x, this.floor - 2, [0xff6a8a, 0xffffff], 8, 90, { up: 70, glow: true, life: .3 });
-      if (this.t - (gt.spikeTip || -9) > 2.4) { gt.spikeTip = this.t; s.fx.floatText(p.x, p.b.y - 24, '훈련용 가시! 위로 튕긴다 — 그대로 공중 공격!', '#ffb0c0', 9); }
+    const s = this.s, p = s.player, a = p.action;
+    gt.oyNow = gt.oy + Math.sin(this.t * 1.6) * 2;   // 천천히 살짝만 둥실 (맞히기 쉽게)
+    const fresh = a && a !== gt.lastAct; gt.lastAct = a;
+    const ground = p.onGround, was = gt.wasGround; gt.wasGround = ground;
+    if (gt.subWait > 0) { gt.subWait -= dt; return; }
+    const zone = p.x > gt.trig - 220 && p.x < gt.bodyX + 4;
+    if (!zone) return;
+    if (gt.sub === 0) {   // ① 점프: 땅에서 떠오르면
+      if (was && !ground && p.b.velocity.y < -40) this.subDone(gt, '✔ 점프 성공!');
+    } else if (gt.sub === 1 && gt.orbAlive) {   // ② 공중 공격: 표적을 맞히거나(hit · 공중 사격) 표적 가까이 공중에서 공격하면
+      if (fresh && !ground && !a.dive && Math.abs(p.x - gt.ox) < 90 && p.y < this.floor - 14) { this.breakOrb(gt, '공중 공격'); return; }
+      for (const q of s.combat.projs) {
+        if (q.owner !== 'player' || q.dead || !q.airShot) continue;
+        if (Math.hypot(q.x - gt.ox, q.y - gt.oyNow) < 18 + q.r) { q.kill = 'hit'; this.breakOrb(gt, '공중 사격'); return; }
+      }
+      if (fresh && ground && !a.dive && Math.abs(p.x - gt.ox) < 90 && this.t - (gt.nudge || -9) > 1.6) { gt.nudge = this.t; s.fx.floatText(p.x, p.b.y - 24, '땅에서는 안 닿는다 — 먼저 점프! 공중에서 Z', '#bfe6ff', 9); }
+    } else if (gt.sub === 2) {   // ③ 내려찍기: 공중에서 ↓ + Z 로 바닥까지 내리꽂으면
+      if (a && a.dive) gt.diving = true;
+      if (gt.diving && (!a || !a.dive || a.landed)) {
+        gt.diving = false;
+        if (a && a.dive && a.landed) {
+          s.fx.ring(p.x, this.floor - 2, 28, 0x8ad8ff, 320); s.fx.burst(p.x, this.floor - 2, [0x8ad8ff, 0xffffff], 18, 160, { up: 90, glow: true, life: .5 });
+          this.success(gt, '🦅 내려찍기 성공! — 공중 기동 훈련 완료');
+        }
+      }
+      if (fresh && ground && a.parry && this.t - (gt.nudge || -9) > 1.6) { gt.nudge = this.t; s.fx.floatText(p.x, p.b.y - 24, '땅에서 ↓ + Z 는 패링! 점프한 뒤 공중에서 ↓ + Z', '#bfe6ff', 9); }
     }
-    if (!gt.orbAlive) return;
-    const a = p.action;
-    if (a && a.dive && Math.abs(p.x - gt.ox) < 20 && Math.abs(p.y - oy) < 24) { this.breakOrb(gt, '내려찍기'); return; }
-    for (const q of s.combat.projs) {   // 공중에서 쏜 탄 (원거리 평타 계열)
-      if (q.owner !== 'player' || q.dead || !q.airShot) continue;
-      if (Math.hypot(q.x - gt.ox, q.y - oy) < 14 + q.r) { q.kill = 'hit'; this.breakOrb(gt, '공중 사격'); return; }
-    }
+  }
+  subDone(gt, msg) {
+    const s = this.s, p = s.player;
+    gt.sub++; gt.subWait = .8;
+    s.fx.floatText(p.x, p.b.y - 28, msg, '#9affb8', 11);
+    s.fx.ring(p.x, p.y, 18, 0x9affb8, 260);
+    Sfx.play('unlock');
   }
   breakOrb(gt, how) {
     const s = this.s, x = gt.ox, y = gt.oyNow ?? gt.oy;
@@ -132,7 +154,7 @@ export class ActionTutorial {
     s.fx.burst(x, y, [0x8ad8ff, 0xffffff, 0x4a8aff], 26, 180, { glow: true, grav: 200, life: .6 });
     s.fx.ring(x, y, 22, 0xbfe6ff, 300); s.fx.starburst(x, y, 0xffffff, 1.2, { debris: false });
     Sfx.play('shatter');
-    this.success(gt, `🦅 ${how} 성공! — 공중 표적 파쇄`);
+    this.subDone(gt, `✔ ${how} 성공! — 표적 파쇄`);
   }
 
   // 3/3 대시 회피 & 차징 샷: 드론이 붉은 안광을 예고(0.8초)한 뒤 바닥을 기는 충격파 · 회피하면 쏘지 않는다
@@ -189,9 +211,10 @@ export class ActionTutorial {
     const s = this.s, p = s.player, gt = this.gate;
     if (!gt || gt.state !== 'on' || !p) return;
     const over = (x0, y0, x1, y1) => rect.x < x1 && rect.x + rect.w > x0 && rect.y < y1 && rect.y + rect.h > y0;
-    if (gt.key === 'air' && gt.orbAlive) {
+    if (gt.key === 'air') {
+      if (gt.sub !== 1 || !gt.orbAlive || gt.subWait > 0) return;
       const y = gt.oyNow ?? gt.oy;
-      if (!over(gt.ox - 14, y - 14, gt.ox + 14, y + 14)) return;
+      if (!over(gt.ox - 18, y - 18, gt.ox + 18, y + 18)) return;
       const air = src === 'dive' || src === 'air' || (!src && !p.onGround);
       if (air) this.breakOrb(gt, src === 'dive' ? '내려찍기' : '공중 공격');
       else if (this.t - (gt.nudge || -9) > 1.5) { gt.nudge = this.t; s.fx.floatText(gt.ox, y - 16, '닿지 않는다… 점프해서 공중에서!', '#bfe6ff', 9); }
@@ -283,11 +306,17 @@ export class ActionTutorial {
         g.lineStyle(1, 0xc8a040, .8); g.strokeCircle(lx + 3, ly + 1, 7);   // 코일 감은 구리선
         g.fillStyle(0xffe14a, 1); g.fillCircle(lx - 1, ly, 3);
         ga.fillStyle(0xffe14a, gt.tele ? .7 : .3); ga.fillCircle(lx - 1, ly, gt.tele ? 9 : 5);
-      } else if (gt.key === 'air') {   // 훈련용 가시 · 부유 표적 구체
-        g.fillStyle(0x5a2030, 1);
-        for (let xx = gt.ox - 34; xx <= gt.ox + 30; xx += 8) g.fillTriangle(xx, F, xx + 8, F, xx + 4, F - 9);
-        ga.fillStyle(0xff5a7a, .25 + .15 * Math.sin(t * 6)); ga.fillRect(gt.ox - 34, F - 3, 72, 3);
-        if (gt.orbAlive) {
+      } else if (gt.key === 'air') {   // ② 부유 표적 구체 · ③ 바닥의 내려찍기 표식
+        if (gt.sub === 2) {
+          const mx = gt.ox, pul = .5 + .5 * Math.sin(t * 5);
+          ga.fillStyle(0x8ad8ff, .18 + .14 * pul); ga.fillEllipse(mx, F - 1, 56, 8);
+          ga.lineStyle(1.5, 0xbfe6ff, .5 + .4 * pul); ga.strokeEllipse(mx, F - 1, 40 + pul * 10, 6);
+          for (let k = 0; k < 3; k++) {   // 아래를 가리키는 화살표 셋 (위에서 내려온다)
+            const ay = F - 46 + ((t * 30 + k * 14) % 42), al = Math.min(1, (F - 4 - ay) / 20);
+            g.fillStyle(0xbfe6ff, .85 * al); g.fillTriangle(mx - 6, ay - 4, mx + 6, ay - 4, mx, ay + 3);
+          }
+        }
+        if (gt.orbAlive && gt.sub >= 1) {
           const oy = gt.oyNow ?? gt.oy, ox = gt.ox;
           ga.fillStyle(0x4a8aff, .2); ga.fillCircle(ox, oy, 16);
           g.fillStyle(0x1a2a48, 1); g.fillCircle(ox, oy, 10);
