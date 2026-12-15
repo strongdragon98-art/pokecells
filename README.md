@@ -344,4 +344,4 @@ npm run deploy   # predeploy 가 npm run build 를 먼저 돌리고 → gh-pages
 - 아이템 그림: 본가 가방 아이콘 — [Serebii 아이템 도감](https://www.serebii.net/itemdex/)에서 받음. 저작권은 Nintendo/Creatures/GAME FREAK 에 있습니다.
 - 스킬 아이콘: [game-icons.net](https://game-icons.net) ([GitHub](https://github.com/game-icons/icons)) — CC BY 3.0. 작가 Lorc, Delapouite. 게임이 타입 색으로 다시 칠해 쓴다 (`scripts/fetch-assets.js` 의 `SKILL_ICONS` 에 스킬별 아이콘 이름).
 - 글꼴: [Galmuri](https://github.com/quiple/galmuri)(월드 안 숫자), [Pretendard](https://github.com/orioncactus/pretendard)·[Cinzel](https://github.com/NDISCOVER/Cinzel)(UI) — 모두 SIL OFL 1.1.
-- 포켓몬 이름·캐릭터의 권리는 Nintendo/Creatures/GAME FREAK 에 있습니다. 공개 배포나 상업적 이용을 하지 마세요.
+- 포켓몬 이름·캐릭터의 권리는 Nintendo/Creatures/GAME FREAK 에 있습니다. 이 게임은 수익을 내지 않는 비공식 팬 게임이며, 상업적 이용(판매 · 광고 · 후원 등)을 하지 마세요. 권리자의 요청이 있으면 즉시 내립니다.
